@@ -13,11 +13,20 @@ UPDATE public.appointments SET status=sqlc.arg(status),version=version+1,status_
 WHERE shop_id=sqlc.arg(shop_id) AND id=sqlc.arg(appointment_id) AND version=sqlc.arg(expected_version);
 
 -- name: GetAdminAppointmentDetail :one
-SELECT a.*,s.name AS shop_name,btrim(c.first_name||' '||c.last_name)::text AS customer_name,c.phone_e164,completion.mode AS completion_mode
+SELECT a.*,s.name AS shop_name,btrim(c.first_name||' '||c.last_name)::text AS customer_name,c.phone_e164,completion.mode AS completion_mode,
+    COALESCE(price.price_cents,a.price_cents)::bigint AS service_price_cents, COALESCE(price.version,0)::bigint AS price_version
 FROM public.appointments a JOIN public.shops s ON s.id=a.shop_id
 JOIN public.customers c ON c.shop_id=a.shop_id AND c.id=a.customer_id
 JOIN public.shop_appointment_completion_settings completion ON completion.shop_id=a.shop_id
+LEFT JOIN LATERAL (
+    SELECT price_cents, version FROM public.appointment_price_adjustments
+    WHERE shop_id=a.shop_id AND appointment_id=a.id ORDER BY version DESC LIMIT 1
+) price ON TRUE
 WHERE a.shop_id=$1 AND a.id=$2;
+
+-- name: AppendAppointmentPriceAdjustment :exec
+INSERT INTO public.appointment_price_adjustments (shop_id, appointment_id, version, price_cents, actor_id)
+VALUES ($1, $2, $3, $4, $5);
 
 -- name: ListAppointmentStatusEvents :many
 SELECT * FROM public.appointment_status_events WHERE shop_id=$1 AND appointment_id=$2 ORDER BY version DESC LIMIT 101;

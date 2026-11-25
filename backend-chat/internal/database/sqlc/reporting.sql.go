@@ -22,12 +22,16 @@ WITH activity AS (
         a.currency::text AS currency, a.status::text AS appointment_status, a.status_source::text AS status_source,
         ''::text AS sale_status, btrim(c.first_name || ' ' || c.last_name)::text AS customer_name,
         c.phone_e164::text AS customer_phone, a.starts_at AS occurred_at,
-        1::bigint AS quantity, a.price_cents::bigint AS unit_price_cents,
-        a.price_cents::bigint AS value_cents,
+        1::bigint AS quantity, COALESCE(price.price_cents,a.price_cents)::bigint AS unit_price_cents,
+        COALESCE(price.price_cents,a.price_cents)::bigint AS value_cents,
         to_char(a.starts_at AT TIME ZONE $7::text, 'YYYY-MM-DD')::text AS local_date
     FROM public.appointments a
     JOIN public.customers c ON c.shop_id=a.shop_id AND c.id=a.customer_id
     JOIN public.shops sh ON sh.id=a.shop_id AND sh.active
+    LEFT JOIN LATERAL (
+        SELECT price_cents FROM public.appointment_price_adjustments
+        WHERE shop_id=a.shop_id AND appointment_id=a.id ORDER BY version DESC LIMIT 1
+    ) price ON TRUE
     WHERE a.shop_id=$8
       AND $9::text IN ('all','services')
       AND a.starts_at>=$10::timestamptz AND a.starts_at<$11::timestamptz
@@ -183,12 +187,16 @@ WITH activity AS (
         a.currency::text AS currency, a.status::text AS appointment_status, a.status_source::text AS status_source,
         ''::text AS sale_status, btrim(c.first_name || ' ' || c.last_name)::text AS customer_name,
         c.phone_e164::text AS customer_phone, a.starts_at AS occurred_at,
-        1::bigint AS quantity, a.price_cents::bigint AS unit_price_cents,
-        a.price_cents::bigint AS value_cents,
+        1::bigint AS quantity, COALESCE(price.price_cents,a.price_cents)::bigint AS unit_price_cents,
+        COALESCE(price.price_cents,a.price_cents)::bigint AS value_cents,
         to_char(a.starts_at AT TIME ZONE $1::text, 'YYYY-MM-DD')::text AS local_date
     FROM public.appointments a
     JOIN public.customers c ON c.shop_id=a.shop_id AND c.id=a.customer_id
     JOIN public.shops sh ON sh.id=a.shop_id AND sh.active
+    LEFT JOIN LATERAL (
+        SELECT price_cents FROM public.appointment_price_adjustments
+        WHERE shop_id=a.shop_id AND appointment_id=a.id ORDER BY version DESC LIMIT 1
+    ) price ON TRUE
     WHERE a.shop_id=$2
       AND $3::text IN ('all','services')
       AND a.starts_at>=$4::timestamptz AND a.starts_at<$5::timestamptz

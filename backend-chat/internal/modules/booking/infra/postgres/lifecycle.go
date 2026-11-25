@@ -80,7 +80,7 @@ func (s *LifecycleStore) ReadDetail(ctx context.Context, shopID, id uuid.UUID) (
 	if err != nil {
 		return application.AppointmentLifecycleOutput{}, err
 	}
-	a := application.AdminAppointment{Appointment: application.AppointmentReceipt{ShopName: r.ShopName, AppointmentID: r.ID, Status: domain.Status(r.Status), Service: domain.ServiceSnapshot{Name: r.ServiceName, DurationMinutes: int(r.DurationMinutes), PriceCents: r.PriceCents, Currency: r.Currency}, ProfessionalID: r.ProfessionalID, ProfessionalName: r.ProfessionalName, StartsAt: r.StartsAt.Time.UTC(), EndsAt: r.EndsAt.Time.UTC(), ShopTimezone: r.ShopTimezone}, CustomerName: r.CustomerName, CustomerPhone: r.PhoneE164, Version: r.Version, StatusSource: domain.StatusSource(r.StatusSource), StatusReason: r.StatusReason, UpdatedAt: r.UpdatedAt.Time.UTC()}
+	a := application.AdminAppointment{Appointment: application.AppointmentReceipt{ShopName: r.ShopName, AppointmentID: r.ID, Status: domain.Status(r.Status), Service: domain.ServiceSnapshot{Name: r.ServiceName, DurationMinutes: int(r.DurationMinutes), PriceCents: r.PriceCents, Currency: r.Currency}, ProfessionalID: r.ProfessionalID, ProfessionalName: r.ProfessionalName, StartsAt: r.StartsAt.Time.UTC(), EndsAt: r.EndsAt.Time.UTC(), ShopTimezone: r.ShopTimezone}, CustomerName: r.CustomerName, CustomerPhone: r.PhoneE164, ServicePriceCents: r.ServicePriceCents, PriceVersion: r.PriceVersion, Version: r.Version, StatusSource: domain.StatusSource(r.StatusSource), StatusReason: r.StatusReason, UpdatedAt: r.UpdatedAt.Time.UTC()}
 	if r.StatusActorID.Valid {
 		a.StatusActorID = r.StatusActorID.Bytes
 	}
@@ -102,6 +102,12 @@ func (s *LifecycleStore) ReadDetail(ctx context.Context, shopID, id uuid.UUID) (
 	}
 	return out, nil
 }
+func (s *LifecycleStore) AppendPriceAdjustment(ctx context.Context, scope application.LifecycleScope, id uuid.UUID, version, priceCents int64) error {
+	return s.q.AppendAppointmentPriceAdjustment(ctx, db.AppendAppointmentPriceAdjustmentParams{
+		ShopID: scope.ShopID, AppointmentID: id, Version: version, PriceCents: priceCents, ActorID: scope.ActorID,
+	})
+}
+
 func (s *LifecycleStore) ClaimStatusCommand(ctx context.Context, scope application.LifecycleScope, key application.StatusCommandKey) (uuid.UUID, int64, bool, error) {
 	count, err := s.q.ClaimAppointmentStatusCommand(ctx, db.ClaimAppointmentStatusCommandParams{ShopID: scope.ShopID, ActorID: scope.ActorID, KeyDigest: key.Digest[:], Fingerprint: key.Fingerprint[:]})
 	if err != nil {

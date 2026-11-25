@@ -120,6 +120,42 @@ func (h *LifecycleHandler) Change(w http.ResponseWriter, r *http.Request) {
 	}
 	response.JSON(w, 200, lifecycleReceipt(out))
 }
+
+func (h *LifecycleHandler) AdjustPrice(w http.ResponseWriter, r *http.Request) {
+	scope, id, ok := lifecycleScope(w, r)
+	if !ok {
+		return
+	}
+	var body *struct {
+		ServicePriceCents *int64 `json:"service_price_cents"`
+		ExpectedVersion   *int64 `json:"expected_price_version"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if body == nil || body.ServicePriceCents == nil || body.ExpectedVersion == nil {
+		response.Error(w, 400, "invalid_body", "service_price_cents and expected_price_version required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout)
+	defer cancel()
+	out, err := h.manage.AdjustPrice(ctx, scope, id, *body.ServicePriceCents, *body.ExpectedVersion)
+	switch {
+	case err == nil:
+		response.JSON(w, 200, lifecycleReceipt(out))
+	case errors.Is(err, application.ErrInvalidAppointmentPrice):
+		response.Error(w, 422, "invalid_appointment_price", "valid price and price version required")
+	case errors.Is(err, application.ErrAppointmentPriceChanged):
+		response.Error(w, 409, "appointment_price_changed", "reload the appointment price")
+	case errors.Is(err, application.ErrAppointmentPriceClosed):
+		response.Error(w, 409, "appointment_price_closed", "appointment does not allow price adjustments")
+	case errors.Is(err, application.ErrAppointmentNotFound), errors.Is(err, application.ErrAppointmentAccessDenied):
+		h.fail(w, r, err)
+	default:
+		h.logger.ErrorContext(r.Context(), "appointment price request unavailable", "request_id", chimiddleware.GetReqID(r.Context()))
+		response.Error(w, 503, "appointment_price_unavailable", "could not confirm the service price adjustment")
+	}
+}
 func (h *LifecycleHandler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, application.ErrAppointmentAccessDenied):

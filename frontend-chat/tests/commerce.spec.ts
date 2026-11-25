@@ -602,6 +602,7 @@ test("agenda opens the shared sale form with appointment and professional fixed"
     const body = route.request().postDataJSON();
     expect(body.appointment_id).toBe(appointment.id);
     expect(body.professional_id).toBe(professionalID);
+    expect(body.items[0].quantity).toBe(2);
     expect(JSON.stringify(body)).not.toContain(appointment.customer_phone);
     return route.fulfill({ status: 201, json: receipt(body) });
   });
@@ -612,7 +613,11 @@ test("agenda opens the shared sale form with appointment and professional fixed"
   await expect(dialog).toContainText("Agendamento de Cliente Teste");
   await expect(dialog.getByLabel("Barbeiro responsável")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Adicionar " + product.name, exact: true }).click();
+  await dialog.getByLabel("Quantidade de " + product.name).fill("2");
   await dialog.getByRole("button", { name: "Revisar venda", exact: true }).click();
+  await expect(dialog.getByRole("region", { name: "Revisão da venda" })).toContainText(
+    "as quantidades vendidas saem do estoque",
+  );
   await dialog.getByRole("button", { name: "Confirmar venda", exact: true }).click();
   await expect(dialog.getByRole("region", { name: "Comprovante da venda" })).toContainText(
     appointment.id,

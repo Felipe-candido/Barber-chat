@@ -30,14 +30,16 @@ type AgendaCursor struct {
 // AdminAppointment contains private contact data. Do not reuse it in public APIs.
 // Booking terms remain snapshots; customer contact is the current local profile.
 type AdminAppointment struct {
-	Appointment   AppointmentReceipt
-	CustomerName  string
-	CustomerPhone string
-	Version       int64
-	StatusSource  domain.StatusSource
-	StatusReason  string
-	StatusActorID uuid.UUID
-	UpdatedAt     time.Time
+	Appointment       AppointmentReceipt
+	CustomerName      string
+	CustomerPhone     string
+	ServicePriceCents int64
+	PriceVersion      int64
+	Version           int64
+	StatusSource      domain.StatusSource
+	StatusReason      string
+	StatusActorID     uuid.UUID
+	UpdatedAt         time.Time
 }
 
 type AgendaOutput struct {

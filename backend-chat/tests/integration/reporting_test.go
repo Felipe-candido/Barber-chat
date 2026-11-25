@@ -17,6 +17,7 @@ import (
 	db "github.com/Felipe-candido/Barber-chat/internal/database/sqlc"
 	"github.com/Felipe-candido/Barber-chat/internal/httpapi"
 	billingpg "github.com/Felipe-candido/Barber-chat/internal/modules/billing/infra/postgres"
+	booking "github.com/Felipe-candido/Barber-chat/internal/modules/booking/application"
 	bookingpg "github.com/Felipe-candido/Barber-chat/internal/modules/booking/infra/postgres"
 	catalog "github.com/Felipe-candido/Barber-chat/internal/modules/catalog/application"
 	catalogpg "github.com/Felipe-candido/Barber-chat/internal/modules/catalog/infra/postgres"
@@ -233,12 +234,30 @@ func TestReportingPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		reportValues(t, before, 0, f.products[0].PriceCents, 5000, 0, 1, 1)
+		lifecycle := booking.NewManageAppointmentStatus(bookingpg.NewLifecycleTransactor(f.pool, func(q *db.Queries) booking.AppointmentLifecycleTx {
+			return booking.AppointmentLifecycleTx{Access: identitypg.NewRepository(q), Store: bookingpg.NewLifecycleStore(q)}
+		}))
+		if _, err := lifecycle.AdjustPrice(f.ctx, booking.LifecycleScope{ActorID: f.owner, ShopID: f.shop}, a, 3500, 0); err != nil {
+			t.Fatal(err)
+		}
+		forecast, err := f.overview(f.owner, f.query())
+		if err != nil {
+			t.Fatal(err)
+		}
+		reportValues(t, forecast, 0, f.products[0].PriceCents, 3500, 0, 1, 1)
 		f.change(a, domain.StatusCompleted)
 		after, err := f.overview(f.owner, f.query())
 		if err != nil {
 			t.Fatal(err)
 		}
-		reportValues(t, after, 5000, f.products[0].PriceCents, 0, 1, 1, 1)
+		reportValues(t, after, 3500, f.products[0].PriceCents, 0, 1, 1, 1)
+		activity := report.NewActivityQueries(f.tx, customers.ContactNormalizer{})
+		history, err := activity.History(f.ctx, report.ActivityHistoryInput{ActivityReportInput: report.ActivityReportInput{
+			ActorID: f.owner, ShopID: f.shop, FromDate: "2026-10-12", ThroughDate: "2026-10-12",
+		}})
+		if err != nil || len(history.Rows) != 2 || history.Rows[1].RecordID != a || history.Rows[1].ValueCents != 3500 {
+			t.Fatalf("history did not reflect the adjusted service value: %+v, %v", history, err)
+		}
 		f.change(a, domain.StatusNoShow)
 		absent, err := f.overview(f.owner, f.query())
 		if err != nil {

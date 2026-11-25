@@ -43,6 +43,15 @@ type professionalScheduleJSON struct {
 	BufferMinutes   int                 `json:"buffer_minutes"`
 	WorkingHours    []workingPeriodJSON `json:"working_hours"`
 }
+type professionalScheduleInput struct {
+	IntervalMinutes *int `json:"interval_minutes"`
+	BufferMinutes   *int `json:"buffer_minutes"`
+	WorkingHours    []struct {
+		Weekday        *int `json:"weekday"`
+		OpensAtMinute  *int `json:"opens_at_minute"`
+		ClosesAtMinute *int `json:"closes_at_minute"`
+	} `json:"working_hours"`
+}
 type professionalDetailJSON struct {
 	professionalResponse
 	Schedule professionalScheduleJSON `json:"schedule"`
@@ -92,11 +101,11 @@ func (h *ProfessionalManagementHandler) ServeHTTP(w http.ResponseWriter, r *http
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	var input *struct {
-		Name       string                    `json:"name"`
-		Active     *bool                     `json:"active"`
-		ServiceIDs []uuid.UUID               `json:"service_ids"`
-		Schedule   *professionalScheduleJSON `json:"schedule"`
-		Revision   string                    `json:"revision"`
+		Name       string                     `json:"name"`
+		Active     *bool                      `json:"active"`
+		ServiceIDs []uuid.UUID                `json:"service_ids"`
+		Schedule   *professionalScheduleInput `json:"schedule"`
+		Revision   string                     `json:"revision"`
 	}
 	if err := decoder.Decode(&input); err != nil {
 		writeDecodeError(w, err)
@@ -110,14 +119,18 @@ func (h *ProfessionalManagementHandler) ServeHTTP(w http.ResponseWriter, r *http
 		writeDecodeError(w, err)
 		return
 	}
-	if input.Active == nil || input.Schedule == nil || input.ServiceIDs == nil || input.Schedule.WorkingHours == nil {
+	if input.Active == nil || input.Schedule == nil || input.ServiceIDs == nil || input.Schedule.WorkingHours == nil || input.Schedule.IntervalMinutes == nil || input.Schedule.BufferMinutes == nil {
 		h.failure(w, app.ErrInvalidProfessionalEdit)
 		return
 	}
 	s := input.Schedule
-	detail := app.ProfessionalDetail{ProfessionalOutput: app.ProfessionalOutput{ID: id, Name: input.Name, Active: *input.Active, ServiceIDs: input.ServiceIDs}, Revision: input.Revision, Schedule: app.ProfessionalSchedule{IntervalMinutes: s.IntervalMinutes, BufferMinutes: s.BufferMinutes, WorkingHours: make([]app.WorkingPeriod, 0, len(s.WorkingHours))}}
-	for _, w := range s.WorkingHours {
-		detail.Schedule.WorkingHours = append(detail.Schedule.WorkingHours, app.WorkingPeriod{Weekday: w.Weekday, OpensAtMinute: w.OpensAtMinute, ClosesAtMinute: w.ClosesAtMinute})
+	detail := app.ProfessionalDetail{ProfessionalOutput: app.ProfessionalOutput{ID: id, Name: input.Name, Active: *input.Active, ServiceIDs: input.ServiceIDs}, Revision: input.Revision, Schedule: app.ProfessionalSchedule{IntervalMinutes: *s.IntervalMinutes, BufferMinutes: *s.BufferMinutes, WorkingHours: make([]app.WorkingPeriod, 0, len(s.WorkingHours))}}
+	for _, period := range s.WorkingHours {
+		if period.Weekday == nil || period.OpensAtMinute == nil || period.ClosesAtMinute == nil {
+			h.failure(w, app.ErrInvalidProfessionalSchedule)
+			return
+		}
+		detail.Schedule.WorkingHours = append(detail.Schedule.WorkingHours, app.WorkingPeriod{Weekday: *period.Weekday, OpensAtMinute: *period.OpensAtMinute, ClosesAtMinute: *period.ClosesAtMinute})
 	}
 	saved, err := h.manage.Update(ctx, scope, detail)
 	if err != nil {

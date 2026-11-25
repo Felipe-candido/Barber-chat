@@ -57,6 +57,7 @@ type AppointmentLifecycleStore interface {
 	LockAppointment(ctx context.Context, shopID, appointmentID uuid.UUID) (domain.Lifecycle, bool, error)
 	Now(context.Context) (time.Time, error)
 	SaveStaffStatus(context.Context, domain.Lifecycle, int64) (bool, error)
+	AppendPriceAdjustment(ctx context.Context, scope LifecycleScope, appointmentID uuid.UUID, version, priceCents int64) error
 	ReadDetail(ctx context.Context, shopID, appointmentID uuid.UUID) (AppointmentLifecycleOutput, error)
 	ClaimStatusCommand(context.Context, LifecycleScope, StatusCommandKey) (appointmentID uuid.UUID, resultVersion int64, replayed bool, err error)
 	CompleteStatusCommand(context.Context, LifecycleScope, StatusCommandKey, uuid.UUID, int64) error

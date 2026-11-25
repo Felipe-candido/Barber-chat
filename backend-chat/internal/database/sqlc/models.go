@@ -53,6 +53,15 @@ type AppointmentNotificationPlan struct {
 	PayloadPurgedAt    pgtype.Timestamptz `json:"payload_purged_at"`
 }
 
+type AppointmentPriceAdjustment struct {
+	ShopID        uuid.UUID          `json:"shop_id"`
+	AppointmentID uuid.UUID          `json:"appointment_id"`
+	Version       int64              `json:"version"`
+	PriceCents    int64              `json:"price_cents"`
+	ActorID       uuid.UUID          `json:"actor_id"`
+	OccurredAt    pgtype.Timestamptz `json:"occurred_at"`
+}
+
 type AppointmentStatusCommand struct {
 	ShopID        uuid.UUID   `json:"shop_id"`
 	ActorID       uuid.UUID   `json:"actor_id"`

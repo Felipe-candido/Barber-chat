@@ -36,13 +36,15 @@ func NewAgendaHandler(list *application.ListAgenda, timeout time.Duration, logge
 
 type adminAppointmentResponse struct {
 	receiptResponse
-	CustomerName  string     `json:"customer_name"`
-	CustomerPhone string     `json:"customer_phone"`
-	Version       int64      `json:"version"`
-	StatusSource  string     `json:"status_source"`
-	StatusReason  string     `json:"status_reason"`
-	StatusActorID *uuid.UUID `json:"status_actor_id"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	CustomerName      string     `json:"customer_name"`
+	CustomerPhone     string     `json:"customer_phone"`
+	ServicePriceCents int64      `json:"service_price_cents"`
+	PriceVersion      int64      `json:"price_version"`
+	Version           int64      `json:"version"`
+	StatusSource      string     `json:"status_source"`
+	StatusReason      string     `json:"status_reason"`
+	StatusActorID     *uuid.UUID `json:"status_actor_id"`
+	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
 func adminReceipt(a application.AdminAppointment) adminAppointmentResponse {
@@ -51,7 +53,7 @@ func adminReceipt(a application.AdminAppointment) adminAppointmentResponse {
 		id := a.StatusActorID
 		actor = &id
 	}
-	return adminAppointmentResponse{receiptResponse: receipt(a.Appointment), CustomerName: a.CustomerName, CustomerPhone: a.CustomerPhone, Version: a.Version, StatusSource: string(a.StatusSource), StatusReason: a.StatusReason, StatusActorID: actor, UpdatedAt: a.UpdatedAt}
+	return adminAppointmentResponse{receiptResponse: receipt(a.Appointment), CustomerName: a.CustomerName, CustomerPhone: a.CustomerPhone, ServicePriceCents: a.ServicePriceCents, PriceVersion: a.PriceVersion, Version: a.Version, StatusSource: string(a.StatusSource), StatusReason: a.StatusReason, StatusActorID: actor, UpdatedAt: a.UpdatedAt}
 }
 
 type agendaResponse struct {

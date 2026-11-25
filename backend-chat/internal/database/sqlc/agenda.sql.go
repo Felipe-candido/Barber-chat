@@ -37,12 +37,18 @@ func (q *Queries) GetActiveAgendaShop(ctx context.Context, id uuid.UUID) (GetAct
 
 const listAdminAgenda = `-- name: ListAdminAgenda :many
 SELECT a.id, a.status, a.service_name, a.duration_minutes, a.price_cents,
+       COALESCE(price.price_cents, a.price_cents)::bigint AS service_price_cents,
+       COALESCE(price.version, 0)::bigint AS price_version,
        a.currency, a.professional_id, a.professional_name, a.shop_timezone,
        a.starts_at, a.ends_at, a.version,a.status_source,a.status_reason,a.status_actor_id,a.updated_at,
        btrim(c.first_name || ' ' || c.last_name)::text AS customer_name, c.phone_e164
 FROM appointments a
 JOIN customers c ON c.shop_id = a.shop_id AND c.id = a.customer_id
 JOIN shops s ON s.id = a.shop_id AND s.active = TRUE
+LEFT JOIN LATERAL (
+    SELECT price_cents, version FROM public.appointment_price_adjustments
+    WHERE shop_id = a.shop_id AND appointment_id = a.id ORDER BY version DESC LIMIT 1
+) price ON TRUE
 WHERE a.shop_id = $1
   AND ($2::uuid = '00000000-0000-0000-0000-000000000000'::uuid
        OR a.professional_id = $2::uuid)
@@ -66,24 +72,26 @@ type ListAdminAgendaParams struct {
 }
 
 type ListAdminAgendaRow struct {
-	ID               uuid.UUID          `json:"id"`
-	Status           string             `json:"status"`
-	ServiceName      string             `json:"service_name"`
-	DurationMinutes  int32              `json:"duration_minutes"`
-	PriceCents       int64              `json:"price_cents"`
-	Currency         string             `json:"currency"`
-	ProfessionalID   uuid.UUID          `json:"professional_id"`
-	ProfessionalName string             `json:"professional_name"`
-	ShopTimezone     string             `json:"shop_timezone"`
-	StartsAt         pgtype.Timestamptz `json:"starts_at"`
-	EndsAt           pgtype.Timestamptz `json:"ends_at"`
-	Version          int64              `json:"version"`
-	StatusSource     string             `json:"status_source"`
-	StatusReason     string             `json:"status_reason"`
-	StatusActorID    pgtype.UUID        `json:"status_actor_id"`
-	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
-	CustomerName     string             `json:"customer_name"`
-	PhoneE164        string             `json:"phone_e164"`
+	ID                uuid.UUID          `json:"id"`
+	Status            string             `json:"status"`
+	ServiceName       string             `json:"service_name"`
+	DurationMinutes   int32              `json:"duration_minutes"`
+	PriceCents        int64              `json:"price_cents"`
+	ServicePriceCents int64              `json:"service_price_cents"`
+	PriceVersion      int64              `json:"price_version"`
+	Currency          string             `json:"currency"`
+	ProfessionalID    uuid.UUID          `json:"professional_id"`
+	ProfessionalName  string             `json:"professional_name"`
+	ShopTimezone      string             `json:"shop_timezone"`
+	StartsAt          pgtype.Timestamptz `json:"starts_at"`
+	EndsAt            pgtype.Timestamptz `json:"ends_at"`
+	Version           int64              `json:"version"`
+	StatusSource      string             `json:"status_source"`
+	StatusReason      string             `json:"status_reason"`
+	StatusActorID     pgtype.UUID        `json:"status_actor_id"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	CustomerName      string             `json:"customer_name"`
+	PhoneE164         string             `json:"phone_e164"`
 }
 
 func (q *Queries) ListAdminAgenda(ctx context.Context, arg ListAdminAgendaParams) ([]ListAdminAgendaRow, error) {
@@ -110,6 +118,8 @@ func (q *Queries) ListAdminAgenda(ctx context.Context, arg ListAdminAgendaParams
 			&i.ServiceName,
 			&i.DurationMinutes,
 			&i.PriceCents,
+			&i.ServicePriceCents,
+			&i.PriceVersion,
 			&i.Currency,
 			&i.ProfessionalID,
 			&i.ProfessionalName,

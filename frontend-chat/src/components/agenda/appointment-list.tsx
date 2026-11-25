@@ -59,7 +59,7 @@ export function AppointmentList({
             <AppointmentStatus status={item.status} source={item.status_source} />
           </span>
           <span className={styles.appointmentPrice}>
-            {money(item.price_cents)}
+            {money(item.service_price_cents ?? item.price_cents)}
             <ArrowUpRight size={18} aria-hidden="true" />
           </span>
         </button>

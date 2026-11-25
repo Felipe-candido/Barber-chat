@@ -173,6 +173,25 @@ func TestProfessionalEditPermissionsValidationAndRollback(t *testing.T) {
 			t.Fatal("incomplete edit accepted", w.Code, w.Body)
 		}
 	}
+	for _, field := range []string{"interval_minutes", "buffer_minutes", "weekday", "opens_at_minute", "closes_at_minute"} {
+		var body map[string]any
+		if err := json.Unmarshal([]byte(professionalEditPayload(original)), &body); err != nil {
+			t.Fatal(err)
+		}
+		schedule := body["schedule"].(map[string]any)
+		if field == "interval_minutes" || field == "buffer_minutes" {
+			delete(schedule, field)
+		} else {
+			delete(schedule["working_hours"].([]any)[0].(map[string]any), field)
+		}
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w := timeOffRequest(h, "PUT", path, string(encoded)); w.Code != 422 {
+			t.Fatalf("missing %s accepted: %d %s", field, w.Code, w.Body)
+		}
+	}
 	// Force failure after both profile and calendar writes to verify transaction rollback.
 	failing := catalog.NewManageProfessionals(catalogpg.NewProfessionalTransactor(f.pool, func(q *db.Queries) catalog.ProfessionalTx {
 		tx := professionalEditBindings(q)

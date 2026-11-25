@@ -135,6 +135,21 @@ de produtos. O executor roda junto da API; a migração futura dessa execução 
 worker poderá reutilizar o caso de uso. Ver [contrato](appointment-lifecycle-openapi.yaml)
 e [ADR 0032](adr/0032-automatic-appointment-completion.md).
 
+## Ajuste do valor do serviço na agenda
+
+`PUT /api/v1/admin/shops/{slug}/appointments/{appointmentID}/price` recebe
+`service_price_cents` e `expected_price_version`, ambos inteiros a partir de zero.
+O dono pode ajustar atendimentos da unidade e o barbeiro apenas os do próprio
+profissional ativo. Agendados, confirmados e realizados aceitam ajustes, inclusive
+cortesia com valor zero. Ausências e cancelamentos retornam conflito.
+
+Na agenda e nos detalhes, `price_cents` continua sendo o valor da reserva,
+`service_price_cents` é o valor atual usado também nos relatórios, e `price_version`
+é a versão independente (zero antes do primeiro ajuste). Ajustar grava auditoria
+com autor e horário. Repetir um valor que já está salvo não duplica o registro.
+Um valor diferente com versão antiga exige recarregar. A operação não registra
+pagamento nem altera vendas de produtos. Requer a migration 00032.
+
 ## Produtos e estoque administrativos
 
 API e painel administrativo implementados. GET /api/v1/admin/shops/{slug}/products

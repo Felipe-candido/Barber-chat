@@ -88,8 +88,8 @@ type ActivityHistoryQuery struct {
 // One appointment OR one sale item. OccurredAt is appointment.starts_at or
 // sale.sold_at, independently. ItemID is nil for an appointment. No booking code,
 // status reason, actor details, hash or encrypted public receipt belongs here.
-// Terms are snapshots; contact is current shop-local data. ValueCents preserves
-// the ORIGINAL amount even when excluded from totals (see RecordedValueCents).
+// Contact is current shop-local data. ValueCents is the effective service value
+// or the original product sale value, even when excluded from recorded totals.
 type ActivityHistoryRow struct {
 	ShopID                               uuid.UUID
 	Source                               domain.ActivitySource

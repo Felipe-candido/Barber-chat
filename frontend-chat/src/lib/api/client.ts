@@ -61,6 +61,11 @@ const messages: Record<string, string> = {
     "A alteração ainda precisa ser confirmada. Recupere a tentativa original.",
   appointment_status_unavailable:
     "Não foi possível confirmar a alteração. Confira o atendimento e recupere a tentativa original.",
+  invalid_appointment_price: "Confira o valor do serviço e tente novamente.",
+  appointment_price_changed: "O valor do serviço mudou. Confira o valor atual antes de salvar.",
+  appointment_price_closed: "O valor só pode ser ajustado em atendimentos agendados ou realizados.",
+  appointment_price_unavailable:
+    "Ainda não conseguimos confirmar se o valor foi salvo. Tente salvar o mesmo valor novamente.",
   invalid_product: "Revise o nome, a descrição e o preço positivo do produto.",
   invalid_stock_movement: "Informe quantidade inteira, motivo e movimentação válidos.",
   product_not_found: "Produto não encontrado nesta barbearia. Atualize o catálogo.",

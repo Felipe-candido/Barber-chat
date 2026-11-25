@@ -10,11 +10,13 @@ export function AppointmentDetails({
   item,
   timezone,
   onSell,
+  onAdjustPrice,
   completionMode,
 }: {
   item: AdminAppointment;
   timezone: string;
   onSell?: () => void;
+  onAdjustPrice?: () => void;
   completionMode?: "automatic" | "manual";
 }) {
   const details = [
@@ -42,6 +44,9 @@ export function AppointmentDetails({
     ["Duração do serviço", item.duration_minutes + " minutos"],
     ["Valor na reserva", money(item.price_cents)],
   ];
+  if (item.service_price_cents !== undefined && item.service_price_cents !== item.price_cents) {
+    details.push(["Valor ajustado do serviço", money(item.service_price_cents)]);
+  }
   return (
     <div className={styles.details}>
       <AppointmentStatus status={item.status} source={item.status_source} />
@@ -53,6 +58,11 @@ export function AppointmentDetails({
           </div>
         ))}
       </dl>
+      {onAdjustPrice && (
+        <Button variant="secondary" onClick={onAdjustPrice}>
+          Ajustar valor do serviço
+        </Button>
+      )}
       <AppointmentNotifications
         key={item.id}
         id={item.id}
