@@ -131,3 +131,28 @@ export async function changeAppointmentStatus(
   if (out.result_version !== body.expected_version + 1) invalid();
   return out;
 }
+
+export async function adjustAppointmentPrice(
+  scope: ShopRequest,
+  id: string,
+  priceCents: number,
+  expectedVersion: number,
+  signal?: AbortSignal,
+) {
+  const out = parse(
+    await requestJSON(path(scope, id) + "/price", {
+      method: "PUT",
+      body: { service_price_cents: priceCents, expected_price_version: expectedVersion },
+      authenticated: true,
+      expectedUserID: scope.userID,
+      signal,
+    }),
+    id,
+  );
+  if (
+    out.appointment.service_price_cents !== priceCents ||
+    out.appointment.price_version === undefined
+  )
+    invalid();
+  return out;
+}

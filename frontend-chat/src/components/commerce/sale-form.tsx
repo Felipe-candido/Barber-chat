@@ -160,8 +160,8 @@ export function SaleForm({
                   </strong>
                 </div>
                 <p className={styles.muted}>
-                  O estoque e os preços serão conferidos ao confirmar. Nenhum pagamento será cobrado
-                  por esta ação.
+                  Ao confirmar, as quantidades vendidas saem do estoque. O pagamento é feito à
+                  parte.
                 </p>
               </section>
               <div className={styles.actions}>

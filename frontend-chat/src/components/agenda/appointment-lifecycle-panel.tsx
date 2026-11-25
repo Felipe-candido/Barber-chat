@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { errorMessage } from "@/lib/api/client";
 import type { AdminAppointment } from "@/lib/api/agenda";
 import {
+  adjustAppointmentPrice,
   changeAppointmentStatus,
   getAppointmentStatus,
   isAppointmentStatusInput,
@@ -15,6 +16,7 @@ import { useFeedback } from "../feedback-provider";
 import { Alert, Button, SelectField, TextareaField } from "../ui";
 import { CommandFeedback, commerceTime, useCommerceScope } from "../commerce/shared";
 import { AppointmentDetails } from "./appointment-details";
+import { AppointmentPriceForm } from "./appointment-price-form";
 import { statusLabels } from "./appointment-status";
 import styles from "../commerce/commerce.module.css";
 
@@ -39,6 +41,8 @@ export function AppointmentLifecyclePanel({
     [loading, setLoading] = useState(true),
     [revision, setRevision] = useState(0),
     [last, setLast] = useState<AppointmentStatusInput | null>(null);
+  const [editingPrice, setEditingPrice] = useState(false);
+  const [priceBusy, setPriceBusy] = useState(false);
   const command = useCommerceCommand(
     scope,
     "appointment:status:" + id,
@@ -47,9 +51,9 @@ export function AppointmentLifecyclePanel({
   );
   const draft = command.attempt ?? last;
   useEffect(() => {
-    onBusyChange(command.busy);
+    onBusyChange(command.busy || priceBusy);
     return () => onBusyChange(false);
-  }, [command.busy, onBusyChange]);
+  }, [command.busy, priceBusy, onBusyChange]);
   useEffect(() => {
     const c = new AbortController();
     setLoading(true);
@@ -81,14 +85,37 @@ export function AppointmentLifecyclePanel({
       onSaved();
     }
   }
+  function reload() {
+    setEditingPrice(false);
+    setRevision((v) => v + 1);
+  }
+  const priceVersion = data?.appointment.price_version;
+  const canAdjustPrice =
+    !command.locked &&
+    priceVersion !== undefined &&
+    !!data &&
+    ["scheduled", "confirmed", "completed"].includes(data.appointment.status);
+
+  if (data && canAdjustPrice && editingPrice) {
+    return (
+      <AppointmentPriceForm
+        current={data.appointment.service_price_cents ?? data.appointment.price_cents}
+        onCancel={() => setEditingPrice(false)}
+        onReload={reload}
+        onBusyChange={setPriceBusy}
+        onSave={async (cents, signal) => {
+          await adjustAppointmentPrice(scope, id, cents, priceVersion, signal);
+          if (signal.aborted) return;
+          notify("Valor do serviço atualizado.");
+          onSaved();
+        }}
+      />
+    );
+  }
   return (
     <div className={styles.stack}>
       <div className={styles.actions}>
-        <Button
-          variant="quiet"
-          disabled={loading || command.busy}
-          onClick={() => setRevision((v) => v + 1)}
-        >
+        <Button variant="quiet" disabled={loading || command.busy} onClick={reload}>
           Atualizar detalhes
         </Button>
       </div>
@@ -100,6 +127,7 @@ export function AppointmentLifecyclePanel({
           completionMode={data.completion_mode}
           timezone={timezone}
           onSell={command.locked ? undefined : () => onSell(data.appointment)}
+          onAdjustPrice={canAdjustPrice ? () => setEditingPrice(true) : undefined}
         />
       )}
       <CommandFeedback command={command} onRetry={() => void save()} />

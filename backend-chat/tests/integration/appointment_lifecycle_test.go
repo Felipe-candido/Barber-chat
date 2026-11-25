@@ -392,6 +392,70 @@ func TestAppointmentLifecycle(t *testing.T) {
 			handler.ServeHTTP(w, r)
 			return w
 		}
+		priced, _ := seed(profA, now().Add(24*time.Hour))
+		pricePath := "/api/v1/admin/shops/" + slug + "/appointments/" + priced.String() + "/price"
+		for _, tc := range []struct {
+			actor  uuid.UUID
+			body   string
+			status int
+		}{
+			{uuid.Nil, `{"service_price_cents":3500,"expected_price_version":0}`, 401},
+			{outsider, `{"service_price_cents":3500,"expected_price_version":0}`, 403},
+			{barberB, `{"service_price_cents":3500,"expected_price_version":0}`, 403},
+			{owner, `{"service_price_cents":-1,"expected_price_version":0}`, 422},
+			{owner, `{"service_price_cents":0}`, 400},
+			{barber, `{"service_price_cents":3500,"expected_price_version":0}`, 200},
+			{barber, `{"service_price_cents":3500,"expected_price_version":0}`, 200},
+			{owner, `{"service_price_cents":0,"expected_price_version":0}`, 409},
+			{owner, `{"service_price_cents":0,"expected_price_version":1}`, 200},
+		} {
+			if w := request("PUT", pricePath, tc.actor, tc.body, ""); w.Code != tc.status {
+				t.Fatalf("price adjustment: got %d want %d: %s", w.Code, tc.status, w.Body.String())
+			}
+		}
+		adjusted := detail(priced)
+		if adjusted.Appointment.ServicePriceCents != 0 || adjusted.Appointment.PriceVersion != 2 || adjusted.Appointment.Appointment.Service.PriceCents != 5000 || adjusted.Appointment.Version != 1 || len(adjusted.History) != 0 {
+			t.Fatalf("adjustment did not preserve the original appointment: %+v", adjusted)
+		}
+		rows, err := bookingpg.NewRepository(q).ListAgendaAppointments(ctx, booking.AgendaQuery{
+			ShopID: shop, From: now(), Until: now().Add(48 * time.Hour), Limit: 100,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, row := range rows {
+			if row.Appointment.AppointmentID == priced {
+				found = row.ServicePriceCents == 0 && row.PriceVersion == 2 && row.Appointment.Service.PriceCents == 5000
+			}
+		}
+		if !found {
+			t.Fatal("agenda did not show the adjusted price")
+		}
+		if w := request("POST", strings.TrimSuffix(pricePath, "/price")+"/status", owner, `{"status":"cancelled","expected_version":1,"reason":"Fixture cancellation"}`, key()); w.Code != 200 {
+			t.Fatal("adjustment disturbed appointment lifecycle", w.Code, w.Body.String())
+		}
+		if w := request("PUT", pricePath, owner, `{"service_price_cents":2500,"expected_price_version":2}`, ""); w.Code != 409 {
+			t.Fatal("cancelled appointment accepted a price change", w.Code, w.Body.String())
+		}
+		contended, _ := seed(freshProfessional(), now().Add(24*time.Hour))
+		start := make(chan struct{})
+		changes := make(chan error, 2)
+		for _, cents := range []int64{4000, 4500} {
+			go func() {
+				<-start
+				_, err := manage.AdjustPrice(ctx, scope, contended, cents, 0)
+				changes <- err
+			}()
+		}
+		close(start)
+		firstChange, secondChange := <-changes, <-changes
+		if firstChange != nil {
+			firstChange, secondChange = secondChange, firstChange
+		}
+		if firstChange != nil || !errors.Is(secondChange, booking.ErrAppointmentPriceChanged) || detail(contended).Appointment.PriceVersion != 1 {
+			t.Fatal("concurrent price changes did not produce one save and one conflict", firstChange, secondChange)
+		}
 		for _, tc := range []struct {
 			method, path string
 			actor        uuid.UUID
@@ -414,7 +478,7 @@ func TestAppointmentLifecycle(t *testing.T) {
 		if !strings.Contains(first.Header().Get("Cache-Control"), "no-store") {
 			t.Fatal("private status cached")
 		}
-		for _, tc := range []struct{ path, method string }{{path, "GET"}, {path + "/status", "POST"}} {
+		for _, tc := range []struct{ path, method string }{{path, "GET"}, {path + "/status", "POST"}, {pricePath, "PUT"}} {
 			r := httptest.NewRequest("OPTIONS", tc.path, nil)
 			r.Header.Set("Origin", "http://127.0.0.1:3000")
 			r.Header.Set("Access-Control-Request-Method", tc.method)

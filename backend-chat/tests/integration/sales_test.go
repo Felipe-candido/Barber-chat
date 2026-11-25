@@ -413,6 +413,8 @@ func TestRecordProductSale(t *testing.T) {
 		exec("INSERT INTO appointments(id,shop_id,customer_id,service_id,professional_id,service_name,duration_minutes,price_cents,currency,professional_name,shop_timezone,starts_at,ends_at,status,version,code_hash,created_at,updated_at) VALUES($1,$2,$3,$4,$5,'Cut',30,5000,'BRL','Barber A','America/Sao_Paulo',now()+interval '1 day',now()+interval '1 day 1 hour','scheduled',1,$6,now(),now())", appointment, shop, customer, service, professional, make([]byte, 32))
 		in := input(p)
 		in.AppointmentID = appointment
+		in.Items[0].Quantity = 2
+		assertStock(p.ID, 3)
 		out, err := register.Execute(ctx, in)
 		if err != nil || out.AppointmentID != appointment || out.ProfessionalID != professional {
 			t.Fatal("appointment not bound", err)
@@ -422,6 +424,18 @@ func TestRecordProductSale(t *testing.T) {
 		if status != "scheduled" {
 			t.Fatal("product sale completed an appointment")
 		}
+		assertStock(p.ID, 1)
+		var movements, delta int64
+		if err := pool.QueryRow(ctx, "SELECT count(*), COALESCE(sum(quantity_delta),0) FROM product_stock_movements WHERE shop_id=$1 AND sale_item_id=$2 AND kind='sale'", shop, out.Items[0].ID).Scan(&movements, &delta); err != nil || movements != 1 || delta != -2 {
+			t.Fatal("linked sale did not debit two units in a single movement", movements, delta, err)
+		}
+		short := input(p)
+		short.AppointmentID = appointment
+		short.Items[0].Quantity = 2
+		if _, err := register.Execute(ctx, short); !errors.Is(err, sales.ErrSaleStockUnavailable) {
+			t.Fatal("linked sale accepted insufficient stock", err)
+		}
+		assertStock(p.ID, 1)
 		other := input(p)
 		other.Scope.ActorID = otherBarber
 		other.AppointmentID = appointment
@@ -439,7 +453,7 @@ func TestRecordProductSale(t *testing.T) {
 		if replay, err := register.Execute(ctx, in); err != nil || replay.ID != out.ID || !replay.Replayed {
 			t.Fatal("owner cannot recover old receipt", err)
 		}
-		assertStock(p.ID, 2)
+		assertStock(p.ID, 1)
 	})
 	t.Run("HTTP owner and barber register with strict JSON and no automatic duplication", func(t *testing.T) {
 		p := product(5)

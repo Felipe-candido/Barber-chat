@@ -247,14 +247,22 @@ export async function listMovements(
     },
   );
 }
-export function priceCents(raw: string): number {
+export function priceCents(raw: string, minimum: 0 | 1 = 1): number {
   const value = raw.trim();
   if (!/^\d{1,14}([,.]\d{1,2})?$/.test(value))
-    throw new Error("Informe um preço positivo, como 39,90, sem separador de milhares.");
+    throw new Error(
+      minimum === 0
+        ? "Informe um valor como 39,90, sem separador de milhares."
+        : "Informe um preço positivo, como 39,90, sem separador de milhares.",
+    );
   const [whole, fraction = ""] = value.replace(",", ".").split(".");
   const cents = Number(whole + fraction.padEnd(2, "0"));
-  if (!integer(cents, 1))
-    throw new Error("O preço deve ser positivo e estar dentro do limite permitido.");
+  if (!integer(cents, minimum))
+    throw new Error(
+      minimum === 0
+        ? "Informe um valor menor."
+        : "O preço deve ser positivo e estar dentro do limite permitido.",
+    );
   return cents;
 }
 export function quantity(raw: string, min = 0): number {

@@ -119,6 +119,91 @@ async function open(page: Page) {
   return dialog;
 }
 
+test("the agenda keeps the booking price and shows the adjusted service value", async ({
+  page,
+}) => {
+  const app = await setup(page);
+  app.current = {
+    ...app.current,
+    appointment: { ...app.current.appointment, service_price_cents: 5000, price_version: 0 },
+  };
+  let writes = 0;
+  await page.route(base + "/appointments/" + id + "/price", (route) => {
+    writes++;
+    expect(route.request().method()).toBe("PUT");
+    expect(route.request().postDataJSON()).toEqual({
+      service_price_cents: 3500,
+      expected_price_version: 0,
+    });
+    app.current = {
+      ...app.current,
+      appointment: { ...app.current.appointment, service_price_cents: 3500, price_version: 1 },
+    };
+    return route.fulfill({ json: app.current });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const dialog = await open(page);
+  await dialog.getByRole("button", { name: "Ajustar valor do serviço" }).click();
+  const value = dialog.getByLabel("Novo valor do serviço (R$)");
+  await expect(value).toHaveValue("50,00");
+  await value.fill("-5");
+  await dialog.getByRole("button", { name: "Salvar valor" }).click();
+  await expect(value).toHaveAttribute("aria-invalid", "true");
+  expect(writes).toBe(0);
+  await value.fill("35,00");
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await dialog.getByRole("button", { name: "Salvar valor" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: "Dia", exact: true }).click();
+  await expect(page.locator(".agenda-list-item")).toContainText(/35,00/);
+  expect(writes).toBe(1);
+  await page.locator(".agenda-list-item").click();
+  await expect(dialog.getByText("Valor na reserva", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Valor ajustado do serviço", { exact: true })).toBeVisible();
+  await expect(dialog).toContainText(/50,00/);
+  await expect(dialog).toContainText(/35,00/);
+});
+
+test("a concurrent price change requires reviewing the current value before saving again", async ({
+  page,
+}) => {
+  const app = await setup(page);
+  app.current = {
+    ...app.current,
+    appointment: { ...app.current.appointment, service_price_cents: 5000, price_version: 0 },
+  };
+  await page.route(base + "/appointments/" + id + "/price", (route) => {
+    const body = route.request().postDataJSON();
+    if (body.expected_price_version === 0) {
+      app.current = {
+        ...app.current,
+        appointment: { ...app.current.appointment, service_price_cents: 4500, price_version: 1 },
+      };
+      return route.fulfill({ status: 409, json: { error: { code: "appointment_price_changed" } } });
+    }
+    expect(body).toEqual({ service_price_cents: 0, expected_price_version: 1 });
+    app.current = {
+      ...app.current,
+      appointment: { ...app.current.appointment, service_price_cents: 0, price_version: 2 },
+    };
+    return route.fulfill({ json: app.current });
+  });
+  const dialog = await open(page);
+  await dialog.getByRole("button", { name: "Ajustar valor do serviço" }).click();
+  await dialog.getByLabel("Novo valor do serviço (R$)").fill("35,00");
+  await dialog.getByRole("button", { name: "Salvar valor" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("O valor do serviço mudou");
+  await dialog.getByRole("button", { name: "Conferir valor atual" }).click();
+  await expect(dialog).toContainText(/45,00/);
+  await dialog.getByRole("button", { name: "Ajustar valor do serviço" }).click();
+  await expect(dialog.getByLabel("Novo valor do serviço (R$)")).toHaveValue("45,00");
+  await dialog.getByLabel("Novo valor do serviço (R$)").fill("0,00");
+  await dialog.getByRole("button", { name: "Salvar valor" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: "Dia", exact: true }).click();
+  await expect(page.locator(".agenda-list-item")).toContainText(/R\$\s*0,00/);
+});
+
 test("manual appointment stays open and can be finalized with products available", async ({
   page,
 }) => {

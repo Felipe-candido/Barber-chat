@@ -53,7 +53,8 @@ paths:
         Same common filters and current owner/barber scope as the activity summary.
         Each row is one appointment OR one sale item. Rows sort descending by
         (occurred_at, source with C collation, record_id, item_id), with a zero internal item key for appointments.
-        value_cents preserves the original snapshot; recorded_value_cents is zero for excluded outcomes.
+        value_cents contains the effective service value or the original product sale value.
+        recorded_value_cents is zero for excluded outcomes.
         Cancelling an appointment does not cancel its linked sale.
         Cursor binds actor, shop, current authority, effective professional, normalized filters,
         statuses, dates and timezone. It is a position, not an access credential.

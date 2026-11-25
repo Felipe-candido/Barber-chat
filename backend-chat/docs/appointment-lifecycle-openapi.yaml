@@ -66,6 +66,44 @@ paths:
       responses:
         '204': {description: Allowed origin/method/headers, including Idempotency-Key}
         '403': {description: Origin or preflight denied}
+  price:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+      - {$ref: '#/components/parameters/ID'}
+    put:
+      operationId: adjustAdminAppointmentPrice
+      summary: Adjust the effective service value for one appointment
+      description: Owners may adjust any appointment in the shop. Barbers may adjust appointments of their own active professional. Scheduled, confirmed and completed appointments allow adjustments. Zero represents a complimentary service. A matching amount returns current details without another audit entry. A different amount requires the current price version. Original booking terms, status history, payments, and product sales are independent of the adjustment.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [service_price_cents, expected_price_version]
+              properties:
+                service_price_cents: {type: integer, minimum: 0, maximum: 9007199254740991}
+                expected_price_version: {type: integer, minimum: 0, maximum: 9007199254740991}
+      responses:
+        '200':
+          description: Current appointment details with the saved effective service price
+          content: {application/json: {schema: {$ref: '#/components/schemas/Detail'}}}
+        '400': {description: Invalid JSON, UUID, query or missing field}
+        '401': {description: Authentication required}
+        '403': {description: Current user/shop/professional access denied}
+        '404': {description: Appointment not found in this shop}
+        '409': {description: appointment_price_changed or appointment_price_closed}
+        '413': {description: Body exceeds 8 KiB}
+        '415': {description: application/json required}
+        '422': {description: invalid_appointment_price}
+        '503': {description: appointment_price_unavailable; repeat the same amount and price version to confirm}
+    options:
+      operationId: preflightAppointmentPrice
+      responses:
+        '204': {description: Allowed origin, method and headers}
+        '403': {description: Origin or preflight denied}
 components:
   parameters:
     Slug: {in: path, name: slug, required: true, schema: {type: string}}
@@ -75,10 +113,12 @@ components:
       allOf:
         - {$ref: './booking-openapi.yaml#/components/schemas/Receipt'}
         - type: object
-          required: [customer_name, customer_phone, version, status_source, status_reason, status_actor_id, updated_at]
+          required: [customer_name, customer_phone, version, status_source, status_reason, status_actor_id, updated_at, service_price_cents, price_version]
           properties:
             customer_name: {type: string}
             customer_phone: {type: string, description: Private current E.164 contact}
+            service_price_cents: {type: integer, minimum: 0, description: Effective value for the service in the staff agenda and reports. Receipt price_cents keeps the original price.}
+            price_version: {type: integer, minimum: 0, description: Independent price revision. Zero means no adjustment has been recorded.}
             version: {type: integer, minimum: 1}
             status_source: {type: string, enum: [legacy, booking, public, staff, automatic]}
             status_reason: {type: string, description: Private reason; empty for an initial or legacy baseline}

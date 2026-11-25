@@ -15,6 +15,8 @@ export type AppointmentMetadata = {
 export type AdminAppointment = Appointment & {
   customer_name: string;
   customer_phone: string;
+  service_price_cents?: number;
+  price_version?: number;
 } & Partial<AppointmentMetadata>;
 export type Agenda = {
   month: string;
@@ -68,6 +70,15 @@ export function parseAdminAppointment(value: unknown): AdminAppointment {
       (key) => key in item,
     ) &&
     !hasAppointmentMetadata(item)
+  )
+    invalid();
+  if (
+    ("price_version" in item || "service_price_cents" in item) &&
+    (!Number.isSafeInteger(item.price_version) ||
+      (item.price_version ?? -1) < 0 ||
+      !Number.isSafeInteger(item.service_price_cents) ||
+      (item.service_price_cents ?? -1) < 0 ||
+      (item.price_version === 0 && item.service_price_cents !== item.price_cents))
   )
     invalid();
   return item;

@@ -12,6 +12,30 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const appendAppointmentPriceAdjustment = `-- name: AppendAppointmentPriceAdjustment :exec
+INSERT INTO public.appointment_price_adjustments (shop_id, appointment_id, version, price_cents, actor_id)
+VALUES ($1, $2, $3, $4, $5)
+`
+
+type AppendAppointmentPriceAdjustmentParams struct {
+	ShopID        uuid.UUID `json:"shop_id"`
+	AppointmentID uuid.UUID `json:"appointment_id"`
+	Version       int64     `json:"version"`
+	PriceCents    int64     `json:"price_cents"`
+	ActorID       uuid.UUID `json:"actor_id"`
+}
+
+func (q *Queries) AppendAppointmentPriceAdjustment(ctx context.Context, arg AppendAppointmentPriceAdjustmentParams) error {
+	_, err := q.db.Exec(ctx, appendAppointmentPriceAdjustment,
+		arg.ShopID,
+		arg.AppointmentID,
+		arg.Version,
+		arg.PriceCents,
+		arg.ActorID,
+	)
+	return err
+}
+
 const claimAppointmentStatusCommand = `-- name: ClaimAppointmentStatusCommand :execrows
 INSERT INTO public.appointment_status_commands(shop_id,actor_id,key_digest,fingerprint)
 VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING
@@ -117,10 +141,15 @@ func (q *Queries) CompleteDueAppointments(ctx context.Context, batchSize int32) 
 }
 
 const getAdminAppointmentDetail = `-- name: GetAdminAppointmentDetail :one
-SELECT a.id, a.shop_id, a.customer_id, a.service_id, a.professional_id, a.service_name, a.duration_minutes, a.price_cents, a.currency, a.professional_name, a.shop_timezone, a.starts_at, a.ends_at, a.status, a.version, a.code_hash, a.created_at, a.updated_at, a.status_source, a.status_reason, a.status_actor_id,s.name AS shop_name,btrim(c.first_name||' '||c.last_name)::text AS customer_name,c.phone_e164,completion.mode AS completion_mode
+SELECT a.id, a.shop_id, a.customer_id, a.service_id, a.professional_id, a.service_name, a.duration_minutes, a.price_cents, a.currency, a.professional_name, a.shop_timezone, a.starts_at, a.ends_at, a.status, a.version, a.code_hash, a.created_at, a.updated_at, a.status_source, a.status_reason, a.status_actor_id,s.name AS shop_name,btrim(c.first_name||' '||c.last_name)::text AS customer_name,c.phone_e164,completion.mode AS completion_mode,
+    COALESCE(price.price_cents,a.price_cents)::bigint AS service_price_cents, COALESCE(price.version,0)::bigint AS price_version
 FROM public.appointments a JOIN public.shops s ON s.id=a.shop_id
 JOIN public.customers c ON c.shop_id=a.shop_id AND c.id=a.customer_id
 JOIN public.shop_appointment_completion_settings completion ON completion.shop_id=a.shop_id
+LEFT JOIN LATERAL (
+    SELECT price_cents, version FROM public.appointment_price_adjustments
+    WHERE shop_id=a.shop_id AND appointment_id=a.id ORDER BY version DESC LIMIT 1
+) price ON TRUE
 WHERE a.shop_id=$1 AND a.id=$2
 `
 
@@ -130,31 +159,33 @@ type GetAdminAppointmentDetailParams struct {
 }
 
 type GetAdminAppointmentDetailRow struct {
-	ID               uuid.UUID          `json:"id"`
-	ShopID           uuid.UUID          `json:"shop_id"`
-	CustomerID       uuid.UUID          `json:"customer_id"`
-	ServiceID        uuid.UUID          `json:"service_id"`
-	ProfessionalID   uuid.UUID          `json:"professional_id"`
-	ServiceName      string             `json:"service_name"`
-	DurationMinutes  int32              `json:"duration_minutes"`
-	PriceCents       int64              `json:"price_cents"`
-	Currency         string             `json:"currency"`
-	ProfessionalName string             `json:"professional_name"`
-	ShopTimezone     string             `json:"shop_timezone"`
-	StartsAt         pgtype.Timestamptz `json:"starts_at"`
-	EndsAt           pgtype.Timestamptz `json:"ends_at"`
-	Status           string             `json:"status"`
-	Version          int64              `json:"version"`
-	CodeHash         []byte             `json:"code_hash"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
-	StatusSource     string             `json:"status_source"`
-	StatusReason     string             `json:"status_reason"`
-	StatusActorID    pgtype.UUID        `json:"status_actor_id"`
-	ShopName         string             `json:"shop_name"`
-	CustomerName     string             `json:"customer_name"`
-	PhoneE164        string             `json:"phone_e164"`
-	CompletionMode   string             `json:"completion_mode"`
+	ID                uuid.UUID          `json:"id"`
+	ShopID            uuid.UUID          `json:"shop_id"`
+	CustomerID        uuid.UUID          `json:"customer_id"`
+	ServiceID         uuid.UUID          `json:"service_id"`
+	ProfessionalID    uuid.UUID          `json:"professional_id"`
+	ServiceName       string             `json:"service_name"`
+	DurationMinutes   int32              `json:"duration_minutes"`
+	PriceCents        int64              `json:"price_cents"`
+	Currency          string             `json:"currency"`
+	ProfessionalName  string             `json:"professional_name"`
+	ShopTimezone      string             `json:"shop_timezone"`
+	StartsAt          pgtype.Timestamptz `json:"starts_at"`
+	EndsAt            pgtype.Timestamptz `json:"ends_at"`
+	Status            string             `json:"status"`
+	Version           int64              `json:"version"`
+	CodeHash          []byte             `json:"code_hash"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	StatusSource      string             `json:"status_source"`
+	StatusReason      string             `json:"status_reason"`
+	StatusActorID     pgtype.UUID        `json:"status_actor_id"`
+	ShopName          string             `json:"shop_name"`
+	CustomerName      string             `json:"customer_name"`
+	PhoneE164         string             `json:"phone_e164"`
+	CompletionMode    string             `json:"completion_mode"`
+	ServicePriceCents int64              `json:"service_price_cents"`
+	PriceVersion      int64              `json:"price_version"`
 }
 
 func (q *Queries) GetAdminAppointmentDetail(ctx context.Context, arg GetAdminAppointmentDetailParams) (GetAdminAppointmentDetailRow, error) {
@@ -186,6 +217,8 @@ func (q *Queries) GetAdminAppointmentDetail(ctx context.Context, arg GetAdminApp
 		&i.CustomerName,
 		&i.PhoneE164,
 		&i.CompletionMode,
+		&i.ServicePriceCents,
+		&i.PriceVersion,
 	)
 	return i, err
 }

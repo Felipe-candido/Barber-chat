@@ -271,6 +271,8 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 		router.With(authenticate, shopAccess).Get(base, cfg.AppointmentLifecycle.Get)
 		router.Options(base+"/status", accessmiddleware.Preflight(http.MethodPost))
 		router.With(authenticate, shopAccess).Post(base+"/status", cfg.AppointmentLifecycle.Change)
+		router.Options(base+"/price", accessmiddleware.Preflight(http.MethodPut))
+		router.With(authenticate, shopAccess).Put(base+"/price", cfg.AppointmentLifecycle.AdjustPrice)
 	}
 	if cfg.Accounts != nil {
 		base := "/api/v1/admin/shops/{slug}/accounts"
