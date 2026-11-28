@@ -44,6 +44,7 @@ type HandlerConfig struct {
 	Agenda                  *bookinghttp.AgendaHandler
 	TimeOff                 *bookinghttp.TimeOffHandler
 	AppointmentLifecycle    *bookinghttp.LifecycleHandler
+	AppointmentEdit         *bookinghttp.AppointmentEditHandler
 	CompletionSettings      *bookinghttp.CompletionSettingsHandler
 	Accounts                *identityhttp.AccountHandler
 	Authenticate            *identityapp.Authenticate
@@ -273,6 +274,13 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 		router.With(authenticate, shopAccess).Post(base+"/status", cfg.AppointmentLifecycle.Change)
 		router.Options(base+"/price", accessmiddleware.Preflight(http.MethodPut))
 		router.With(authenticate, shopAccess).Put(base+"/price", cfg.AppointmentLifecycle.AdjustPrice)
+	}
+	if cfg.AppointmentEdit != nil {
+		schedule := "/api/v1/admin/shops/{slug}/appointments/{appointmentID}/schedule"
+		router.Options(schedule, accessmiddleware.Preflight(http.MethodPut))
+		router.With(authenticate, shopAccess).Put(schedule, cfg.AppointmentEdit.Save)
+		router.Options(schedule+"/availability", accessmiddleware.Preflight(http.MethodGet))
+		router.With(authenticate, shopAccess).Get(schedule+"/availability", cfg.AppointmentEdit.Availability)
 	}
 	if cfg.Accounts != nil {
 		base := "/api/v1/admin/shops/{slug}/accounts"

@@ -31,6 +31,7 @@ type AgendaCursor struct {
 // Booking terms remain snapshots; customer contact is the current local profile.
 type AdminAppointment struct {
 	Appointment       AppointmentReceipt
+	ServiceID         uuid.UUID
 	CustomerName      string
 	CustomerPhone     string
 	ServicePriceCents int64

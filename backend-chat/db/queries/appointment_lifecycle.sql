@@ -14,7 +14,9 @@ WHERE shop_id=sqlc.arg(shop_id) AND id=sqlc.arg(appointment_id) AND version=sqlc
 
 -- name: GetAdminAppointmentDetail :one
 SELECT a.*,s.name AS shop_name,btrim(c.first_name||' '||c.last_name)::text AS customer_name,c.phone_e164,completion.mode AS completion_mode,
-    COALESCE(price.price_cents,a.price_cents)::bigint AS service_price_cents, COALESCE(price.version,0)::bigint AS price_version
+    COALESCE(price.price_cents,a.price_cents)::bigint AS service_price_cents, COALESCE(price.version,0)::bigint AS price_version,
+    EXISTS(SELECT 1 FROM public.sales WHERE shop_id=a.shop_id AND appointment_id=a.id)::boolean AS has_linked_sales,
+    (a.status IN ('scheduled','confirmed') AND a.starts_at>clock_timestamp())::boolean AS schedule_editable
 FROM public.appointments a JOIN public.shops s ON s.id=a.shop_id
 JOIN public.customers c ON c.shop_id=a.shop_id AND c.id=a.customer_id
 JOIN public.shop_appointment_completion_settings completion ON completion.shop_id=a.shop_id
@@ -27,6 +29,14 @@ WHERE a.shop_id=$1 AND a.id=$2;
 -- name: AppendAppointmentPriceAdjustment :exec
 INSERT INTO public.appointment_price_adjustments (shop_id, appointment_id, version, price_cents, actor_id)
 VALUES ($1, $2, $3, $4, $5);
+
+-- name: UpdateAppointmentSchedule :execrows
+UPDATE public.appointments SET service_id=sqlc.arg(service_id), service_name=sqlc.arg(service_name),
+    duration_minutes=sqlc.arg(duration_minutes),price_cents=sqlc.arg(price_cents),
+    professional_id=sqlc.arg(professional_id),professional_name=sqlc.arg(professional_name),
+    starts_at=sqlc.arg(starts_at),ends_at=sqlc.arg(ends_at),version=version+1,
+    schedule_editor_id=sqlc.arg(schedule_editor_id),updated_at=clock_timestamp()
+WHERE shop_id=sqlc.arg(shop_id) AND id=sqlc.arg(id) AND version=sqlc.arg(expected_version);
 
 -- name: ListAppointmentStatusEvents :many
 SELECT * FROM public.appointment_status_events WHERE shop_id=$1 AND appointment_id=$2 ORDER BY version DESC LIMIT 101;
@@ -61,7 +71,7 @@ WITH candidates AS MATERIALIZED (
     WHERE EXISTS(SELECT 1 FROM candidates c JOIN policies_locked policy ON policy.shop_id=c.shop_id WHERE c.shop_id=p.shop_id AND c.professional_id=p.id)
     ORDER BY p.id FOR UPDATE OF p SKIP LOCKED
 ), appointments_locked AS MATERIALIZED (
-    SELECT a.shop_id,a.id FROM public.appointments a JOIN candidates c ON c.shop_id=a.shop_id AND c.id=a.id
+    SELECT a.shop_id,a.id,a.professional_id FROM public.appointments a JOIN candidates c ON c.shop_id=a.shop_id AND c.id=a.id AND c.professional_id=a.professional_id
     JOIN professionals_locked p ON p.shop_id=a.shop_id AND p.id=a.professional_id
     JOIN policies_locked policy ON policy.shop_id=a.shop_id
     WHERE a.status IN('scheduled','confirmed') AND a.ends_at<=statement_timestamp() AND a.ends_at>=policy.automatic_since
@@ -69,5 +79,5 @@ WITH candidates AS MATERIALIZED (
 )
 UPDATE public.appointments a SET status='completed',version=a.version+1,status_source='automatic',status_actor_id=NULL,
     status_reason='Reserved interval elapsed',updated_at=clock_timestamp()
-FROM appointments_locked l WHERE a.shop_id=l.shop_id AND a.id=l.id AND a.status IN('scheduled','confirmed')
+FROM appointments_locked l WHERE a.shop_id=l.shop_id AND a.id=l.id AND a.professional_id=l.professional_id AND a.status IN('scheduled','confirmed')
 RETURNING a.id;

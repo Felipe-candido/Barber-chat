@@ -335,6 +335,8 @@ func (h *Handler) failure(w http.ResponseWriter, err error, operation string) {
 		status, code, message = 422, "invalid_appointment", "check selection, start and 64-character random request key"
 	case errors.Is(err, application.ErrSlotUnavailable):
 		status, code, message = 409, "slot_unavailable", "slot is no longer available"
+	case errors.Is(err, domain.ErrAppointmentVersionConflict):
+		status, code, message = 409, "appointment_version_changed", "check the appointment before trying again"
 	case errors.Is(err, application.ErrIdempotencyConflict):
 		status, code, message = 409, "idempotency_conflict", "request key already used with different data"
 	case errors.Is(err, application.ErrIdempotencyExpired):

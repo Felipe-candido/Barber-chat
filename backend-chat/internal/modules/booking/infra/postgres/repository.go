@@ -54,7 +54,7 @@ func (r *Repository) LoadCalendar(ctx context.Context, q application.Availabilit
 		return domain.Calendar{}, false, err
 	}
 	busy, err := r.queries.ListBusyIntervals(ctx, db.ListBusyIntervalsParams{ShopID: q.ShopID, ProfessionalID: q.ProfessionalID,
-		EndsAt: timestamp(day.Add(-24 * time.Hour)), StartsAt: timestamp(day.Add(48 * time.Hour))})
+		EndsAt: timestamp(day.Add(-24 * time.Hour)), StartsAt: timestamp(day.Add(48 * time.Hour)), ExcludeAppointment: q.ExcludeAppointmentID})
 	if err != nil {
 		return domain.Calendar{}, false, err
 	}

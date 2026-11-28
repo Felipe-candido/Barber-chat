@@ -81,6 +81,7 @@ func (s *LifecycleStore) ReadDetail(ctx context.Context, shopID, id uuid.UUID) (
 		return application.AppointmentLifecycleOutput{}, err
 	}
 	a := application.AdminAppointment{Appointment: application.AppointmentReceipt{ShopName: r.ShopName, AppointmentID: r.ID, Status: domain.Status(r.Status), Service: domain.ServiceSnapshot{Name: r.ServiceName, DurationMinutes: int(r.DurationMinutes), PriceCents: r.PriceCents, Currency: r.Currency}, ProfessionalID: r.ProfessionalID, ProfessionalName: r.ProfessionalName, StartsAt: r.StartsAt.Time.UTC(), EndsAt: r.EndsAt.Time.UTC(), ShopTimezone: r.ShopTimezone}, CustomerName: r.CustomerName, CustomerPhone: r.PhoneE164, ServicePriceCents: r.ServicePriceCents, PriceVersion: r.PriceVersion, Version: r.Version, StatusSource: domain.StatusSource(r.StatusSource), StatusReason: r.StatusReason, UpdatedAt: r.UpdatedAt.Time.UTC()}
+	a.ServiceID = r.ServiceID
 	if r.StatusActorID.Valid {
 		a.StatusActorID = r.StatusActorID.Bytes
 	}
@@ -89,6 +90,8 @@ func (s *LifecycleStore) ReadDetail(ctx context.Context, shopID, id uuid.UUID) (
 		return application.AppointmentLifecycleOutput{}, err
 	}
 	out := application.AppointmentLifecycleOutput{Appointment: a, CompletionMode: domain.CompletionMode(r.CompletionMode), History: make([]application.StatusEvent, 0, len(rows)), ResultVersion: r.Version}
+	out.HasLinkedSales = r.HasLinkedSales
+	out.ScheduleEditable = r.ScheduleEditable
 	if len(rows) > 100 {
 		out.HistoryTruncated = true
 		rows = rows[:100]
@@ -106,6 +109,33 @@ func (s *LifecycleStore) AppendPriceAdjustment(ctx context.Context, scope applic
 	return s.q.AppendAppointmentPriceAdjustment(ctx, db.AppendAppointmentPriceAdjustmentParams{
 		ShopID: scope.ShopID, AppointmentID: id, Version: version, PriceCents: priceCents, ActorID: scope.ActorID,
 	})
+}
+
+func (s *LifecycleStore) SaveAppointmentSchedule(ctx context.Context, scope application.AppointmentEditScope, version int64, change application.AppointmentScheduleChange) error {
+	rows, err := s.q.UpdateAppointmentSchedule(ctx, db.UpdateAppointmentScheduleParams{
+		ID: scope.AppointmentID, ShopID: scope.ShopID, ExpectedVersion: version,
+		ScheduleEditorID: pgtype.UUID{Bytes: scope.ActorID, Valid: true},
+		ServiceID:        change.ServiceID, ServiceName: change.Service.Name,
+		DurationMinutes: int32(change.Service.DurationMinutes), PriceCents: change.Service.PriceCents,
+		ProfessionalID: change.ProfessionalID, ProfessionalName: change.ProfessionalName,
+		StartsAt: timestamp(change.StartsAt), EndsAt: timestamp(change.EndsAt),
+	})
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) {
+			if pgErr.Code == "23P01" {
+				return application.ErrSlotUnavailable
+			}
+			if pgErr.ConstraintName == "appointment_schedule_edit" {
+				return application.ErrAppointmentEditClosed
+			}
+		}
+		return err
+	}
+	if rows != 1 {
+		return domain.ErrAppointmentVersionConflict
+	}
+	return nil
 }
 
 func (s *LifecycleStore) ClaimStatusCommand(ctx context.Context, scope application.LifecycleScope, key application.StatusCommandKey) (uuid.UUID, int64, bool, error) {

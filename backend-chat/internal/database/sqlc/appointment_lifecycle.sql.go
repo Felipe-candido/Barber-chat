@@ -108,7 +108,7 @@ WITH candidates AS MATERIALIZED (
     WHERE EXISTS(SELECT 1 FROM candidates c JOIN policies_locked policy ON policy.shop_id=c.shop_id WHERE c.shop_id=p.shop_id AND c.professional_id=p.id)
     ORDER BY p.id FOR UPDATE OF p SKIP LOCKED
 ), appointments_locked AS MATERIALIZED (
-    SELECT a.shop_id,a.id FROM public.appointments a JOIN candidates c ON c.shop_id=a.shop_id AND c.id=a.id
+    SELECT a.shop_id,a.id,a.professional_id FROM public.appointments a JOIN candidates c ON c.shop_id=a.shop_id AND c.id=a.id AND c.professional_id=a.professional_id
     JOIN professionals_locked p ON p.shop_id=a.shop_id AND p.id=a.professional_id
     JOIN policies_locked policy ON policy.shop_id=a.shop_id
     WHERE a.status IN('scheduled','confirmed') AND a.ends_at<=statement_timestamp() AND a.ends_at>=policy.automatic_since
@@ -116,7 +116,7 @@ WITH candidates AS MATERIALIZED (
 )
 UPDATE public.appointments a SET status='completed',version=a.version+1,status_source='automatic',status_actor_id=NULL,
     status_reason='Reserved interval elapsed',updated_at=clock_timestamp()
-FROM appointments_locked l WHERE a.shop_id=l.shop_id AND a.id=l.id AND a.status IN('scheduled','confirmed')
+FROM appointments_locked l WHERE a.shop_id=l.shop_id AND a.id=l.id AND a.professional_id=l.professional_id AND a.status IN('scheduled','confirmed')
 RETURNING a.id
 `
 
@@ -141,8 +141,10 @@ func (q *Queries) CompleteDueAppointments(ctx context.Context, batchSize int32) 
 }
 
 const getAdminAppointmentDetail = `-- name: GetAdminAppointmentDetail :one
-SELECT a.id, a.shop_id, a.customer_id, a.service_id, a.professional_id, a.service_name, a.duration_minutes, a.price_cents, a.currency, a.professional_name, a.shop_timezone, a.starts_at, a.ends_at, a.status, a.version, a.code_hash, a.created_at, a.updated_at, a.status_source, a.status_reason, a.status_actor_id,s.name AS shop_name,btrim(c.first_name||' '||c.last_name)::text AS customer_name,c.phone_e164,completion.mode AS completion_mode,
-    COALESCE(price.price_cents,a.price_cents)::bigint AS service_price_cents, COALESCE(price.version,0)::bigint AS price_version
+SELECT a.id, a.shop_id, a.customer_id, a.service_id, a.professional_id, a.service_name, a.duration_minutes, a.price_cents, a.currency, a.professional_name, a.shop_timezone, a.starts_at, a.ends_at, a.status, a.version, a.code_hash, a.created_at, a.updated_at, a.status_source, a.status_reason, a.status_actor_id, a.schedule_editor_id,s.name AS shop_name,btrim(c.first_name||' '||c.last_name)::text AS customer_name,c.phone_e164,completion.mode AS completion_mode,
+    COALESCE(price.price_cents,a.price_cents)::bigint AS service_price_cents, COALESCE(price.version,0)::bigint AS price_version,
+    EXISTS(SELECT 1 FROM public.sales WHERE shop_id=a.shop_id AND appointment_id=a.id)::boolean AS has_linked_sales,
+    (a.status IN ('scheduled','confirmed') AND a.starts_at>clock_timestamp())::boolean AS schedule_editable
 FROM public.appointments a JOIN public.shops s ON s.id=a.shop_id
 JOIN public.customers c ON c.shop_id=a.shop_id AND c.id=a.customer_id
 JOIN public.shop_appointment_completion_settings completion ON completion.shop_id=a.shop_id
@@ -180,12 +182,15 @@ type GetAdminAppointmentDetailRow struct {
 	StatusSource      string             `json:"status_source"`
 	StatusReason      string             `json:"status_reason"`
 	StatusActorID     pgtype.UUID        `json:"status_actor_id"`
+	ScheduleEditorID  pgtype.UUID        `json:"schedule_editor_id"`
 	ShopName          string             `json:"shop_name"`
 	CustomerName      string             `json:"customer_name"`
 	PhoneE164         string             `json:"phone_e164"`
 	CompletionMode    string             `json:"completion_mode"`
 	ServicePriceCents int64              `json:"service_price_cents"`
 	PriceVersion      int64              `json:"price_version"`
+	HasLinkedSales    bool               `json:"has_linked_sales"`
+	ScheduleEditable  bool               `json:"schedule_editable"`
 }
 
 func (q *Queries) GetAdminAppointmentDetail(ctx context.Context, arg GetAdminAppointmentDetailParams) (GetAdminAppointmentDetailRow, error) {
@@ -213,12 +218,15 @@ func (q *Queries) GetAdminAppointmentDetail(ctx context.Context, arg GetAdminApp
 		&i.StatusSource,
 		&i.StatusReason,
 		&i.StatusActorID,
+		&i.ScheduleEditorID,
 		&i.ShopName,
 		&i.CustomerName,
 		&i.PhoneE164,
 		&i.CompletionMode,
 		&i.ServicePriceCents,
 		&i.PriceVersion,
+		&i.HasLinkedSales,
+		&i.ScheduleEditable,
 	)
 	return i, err
 }
@@ -293,7 +301,7 @@ func (q *Queries) LockAppointmentStatusCommand(ctx context.Context, arg LockAppo
 }
 
 const lockLifecycleAppointment = `-- name: LockLifecycleAppointment :one
-SELECT id, shop_id, customer_id, service_id, professional_id, service_name, duration_minutes, price_cents, currency, professional_name, shop_timezone, starts_at, ends_at, status, version, code_hash, created_at, updated_at, status_source, status_reason, status_actor_id FROM public.appointments WHERE shop_id=$1 AND id=$2 FOR NO KEY UPDATE
+SELECT id, shop_id, customer_id, service_id, professional_id, service_name, duration_minutes, price_cents, currency, professional_name, shop_timezone, starts_at, ends_at, status, version, code_hash, created_at, updated_at, status_source, status_reason, status_actor_id, schedule_editor_id FROM public.appointments WHERE shop_id=$1 AND id=$2 FOR NO KEY UPDATE
 `
 
 type LockLifecycleAppointmentParams struct {
@@ -326,6 +334,7 @@ func (q *Queries) LockLifecycleAppointment(ctx context.Context, arg LockLifecycl
 		&i.StatusSource,
 		&i.StatusReason,
 		&i.StatusActorID,
+		&i.ScheduleEditorID,
 	)
 	return i, err
 }
@@ -387,6 +396,51 @@ func (q *Queries) SetStaffAppointmentStatus(ctx context.Context, arg SetStaffApp
 		arg.ChangedAt,
 		arg.ShopID,
 		arg.AppointmentID,
+		arg.ExpectedVersion,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateAppointmentSchedule = `-- name: UpdateAppointmentSchedule :execrows
+UPDATE public.appointments SET service_id=$1, service_name=$2,
+    duration_minutes=$3,price_cents=$4,
+    professional_id=$5,professional_name=$6,
+    starts_at=$7,ends_at=$8,version=version+1,
+    schedule_editor_id=$9,updated_at=clock_timestamp()
+WHERE shop_id=$10 AND id=$11 AND version=$12
+`
+
+type UpdateAppointmentScheduleParams struct {
+	ServiceID        uuid.UUID          `json:"service_id"`
+	ServiceName      string             `json:"service_name"`
+	DurationMinutes  int32              `json:"duration_minutes"`
+	PriceCents       int64              `json:"price_cents"`
+	ProfessionalID   uuid.UUID          `json:"professional_id"`
+	ProfessionalName string             `json:"professional_name"`
+	StartsAt         pgtype.Timestamptz `json:"starts_at"`
+	EndsAt           pgtype.Timestamptz `json:"ends_at"`
+	ScheduleEditorID pgtype.UUID        `json:"schedule_editor_id"`
+	ShopID           uuid.UUID          `json:"shop_id"`
+	ID               uuid.UUID          `json:"id"`
+	ExpectedVersion  int64              `json:"expected_version"`
+}
+
+func (q *Queries) UpdateAppointmentSchedule(ctx context.Context, arg UpdateAppointmentScheduleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateAppointmentSchedule,
+		arg.ServiceID,
+		arg.ServiceName,
+		arg.DurationMinutes,
+		arg.PriceCents,
+		arg.ProfessionalID,
+		arg.ProfessionalName,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.ScheduleEditorID,
+		arg.ShopID,
+		arg.ID,
 		arg.ExpectedVersion,
 	)
 	if err != nil {

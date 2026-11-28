@@ -3,6 +3,8 @@ package application
 import (
 	"context"
 	"strings"
+
+	"github.com/Felipe-candido/Barber-chat/internal/modules/booking/domain"
 )
 
 type ManageAppointment struct {
@@ -45,7 +47,8 @@ func (uc *ManageAppointment) execute(ctx context.Context, input AppointmentCodeI
 		}
 		if cancel {
 			// Match creation's lock order: professional first, appointment second.
-			if err := tx.Schedule.LockProfessionalSchedule(ctx, shop.ShopID, appointment.ProfessionalID); err != nil {
+			professional := appointment.ProfessionalID
+			if err := tx.Schedule.LockProfessionalSchedule(ctx, shop.ShopID, professional); err != nil {
 				return err
 			}
 			appointment, found, err = tx.Appointments.FindByCode(ctx, shop.ShopID, digest)
@@ -54,6 +57,9 @@ func (uc *ManageAppointment) execute(ctx context.Context, input AppointmentCodeI
 			}
 			if !found {
 				return ErrAppointmentNotFound
+			}
+			if appointment.ProfessionalID != professional {
+				return domain.ErrAppointmentVersionConflict
 			}
 			updated, err := appointment.Cancel(uc.clock.Now())
 			if err != nil {

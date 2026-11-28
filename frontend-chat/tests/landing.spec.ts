@@ -12,7 +12,7 @@ test("home page is the public landing and sends barbers to sign up", async ({ pa
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sua barbearia na regua.");
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
 
-  const signups = page.getByRole("link", { name: /Criar conta/ });
+  const signups = page.getByRole("link", { name: /Criar conta|Começar 7 dias grátis/ });
   expect(await signups.count()).toBeGreaterThanOrEqual(3);
   for (const href of await signups.evaluateAll((links) =>
     links.map((link) => link.getAttribute("href")),
@@ -33,9 +33,17 @@ test("home page is the public landing and sends barbers to sign up", async ({ pa
 
   await page.getByText("Preciso pagar para começar?").click();
   await expect(page.getByText("Criar a conta e configurar a barbearia é grátis.")).toBeVisible();
-  // Without NEXT_PUBLIC_TRIAL_DAYS the page shows the default price and promises no trial.
-  await expect(page.locator("#preco")).toContainText("R$ 49,90/mês");
-  await expect(page.locator("main")).not.toContainText("dias grátis");
+  // Defaults: R$ 39,90 per month after a 7-day trial.
+  await expect(page.locator("#preco")).toContainText("R$ 39,90/mês");
+  await expect(page.locator("#preco")).toContainText("7 dias grátis");
+  await expect(page.getByRole("link", { name: "Começar 7 dias grátis" }).first()).toHaveAttribute(
+    "href",
+    "/cadastro",
+  );
+  // The WhatsApp example is drawn text with fictional data, not a screenshot.
+  const preview = page.getByRole("figure", { name: /Exemplo de mensagem de confirmação/ });
+  await expect(preview).toContainText("Agendamento confirmado");
+  await expect(preview).toContainText("dados fictícios");
 
   await page.getByRole("banner").getByRole("link", { name: "Criar conta" }).click();
   await expect(page).toHaveURL("/cadastro");
@@ -64,5 +72,5 @@ test("landing fits a phone screen without sideways scrolling", async ({ page }) 
   await page.goto("/");
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(375);
-  await expect(page.getByRole("link", { name: "Criar conta grátis" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Começar 7 dias grátis" }).first()).toBeVisible();
 });

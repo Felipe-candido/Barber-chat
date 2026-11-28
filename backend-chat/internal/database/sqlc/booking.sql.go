@@ -82,7 +82,7 @@ func (q *Queries) CompleteBookingRequest(ctx context.Context, arg CompleteBookin
 }
 
 const findAppointmentByCode = `-- name: FindAppointmentByCode :one
-SELECT id, shop_id, customer_id, service_id, professional_id, service_name, duration_minutes, price_cents, currency, professional_name, shop_timezone, starts_at, ends_at, status, version, code_hash, created_at, updated_at, status_source, status_reason, status_actor_id FROM appointments WHERE shop_id = $1 AND code_hash = $2
+SELECT id, shop_id, customer_id, service_id, professional_id, service_name, duration_minutes, price_cents, currency, professional_name, shop_timezone, starts_at, ends_at, status, version, code_hash, created_at, updated_at, status_source, status_reason, status_actor_id, schedule_editor_id FROM appointments WHERE shop_id = $1 AND code_hash = $2
 `
 
 type FindAppointmentByCodeParams struct {
@@ -115,6 +115,7 @@ func (q *Queries) FindAppointmentByCode(ctx context.Context, arg FindAppointment
 		&i.StatusSource,
 		&i.StatusReason,
 		&i.StatusActorID,
+		&i.ScheduleEditorID,
 	)
 	return i, err
 }
@@ -217,16 +218,18 @@ func (q *Queries) InsertAppointment(ctx context.Context, arg InsertAppointmentPa
 const listBusyIntervals = `-- name: ListBusyIntervals :many
 SELECT a.starts_at, a.ends_at FROM appointments a
 WHERE a.shop_id = $1 AND a.professional_id = $2 AND a.status <> 'cancelled' AND a.starts_at < $4 AND a.ends_at > $3
+  AND ($5::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR a.id <> $5::uuid)
 UNION ALL
 SELECT b.starts_at, b.ends_at FROM schedule_blocks b
 WHERE b.shop_id = $1 AND b.professional_id = $2 AND b.starts_at < $4 AND b.ends_at > $3
 `
 
 type ListBusyIntervalsParams struct {
-	ShopID         uuid.UUID          `json:"shop_id"`
-	ProfessionalID uuid.UUID          `json:"professional_id"`
-	EndsAt         pgtype.Timestamptz `json:"ends_at"`
-	StartsAt       pgtype.Timestamptz `json:"starts_at"`
+	ShopID             uuid.UUID          `json:"shop_id"`
+	ProfessionalID     uuid.UUID          `json:"professional_id"`
+	EndsAt             pgtype.Timestamptz `json:"ends_at"`
+	StartsAt           pgtype.Timestamptz `json:"starts_at"`
+	ExcludeAppointment uuid.UUID          `json:"exclude_appointment"`
 }
 
 type ListBusyIntervalsRow struct {
@@ -240,6 +243,7 @@ func (q *Queries) ListBusyIntervals(ctx context.Context, arg ListBusyIntervalsPa
 		arg.ProfessionalID,
 		arg.EndsAt,
 		arg.StartsAt,
+		arg.ExcludeAppointment,
 	)
 	if err != nil {
 		return nil, err

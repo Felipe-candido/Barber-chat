@@ -11,6 +11,7 @@ WHERE shop_id = $1 AND professional_id = $2 AND weekday = $3 ORDER BY opens_at_m
 -- name: ListBusyIntervals :many
 SELECT a.starts_at, a.ends_at FROM appointments a
 WHERE a.shop_id = $1 AND a.professional_id = $2 AND a.status <> 'cancelled' AND a.starts_at < $4 AND a.ends_at > $3
+  AND (sqlc.arg(exclude_appointment)::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR a.id <> sqlc.arg(exclude_appointment)::uuid)
 UNION ALL
 SELECT b.starts_at, b.ends_at FROM schedule_blocks b
 WHERE b.shop_id = $1 AND b.professional_id = $2 AND b.starts_at < $4 AND b.ends_at > $3;

@@ -9,6 +9,7 @@ import {
 import { shopPathSegment } from "./config";
 import { isID } from "./identity";
 import { instant, integer, type ShopRequest } from "./products";
+import { parseAvailability } from "./booking";
 
 export type AppointmentStatusInput = {
   status: "completed" | "no_show" | "cancelled";
@@ -26,6 +27,9 @@ export type AppointmentStatusEvent = {
 };
 export type AppointmentStatusDetail = {
   completion_mode?: "automatic" | "manual";
+  service_id?: string;
+  schedule_editable?: boolean;
+  has_linked_sales?: boolean;
   appointment: AdminAppointment & AppointmentMetadata;
   history: AppointmentStatusEvent[];
   history_truncated: boolean;
@@ -66,6 +70,9 @@ function parse(value: unknown, id: string): AppointmentStatusDetail {
   if (
     !v ||
     !v.appointment ||
+    (v.service_id !== undefined && !isID(v.service_id)) ||
+    (v.schedule_editable !== undefined && typeof v.schedule_editable !== "boolean") ||
+    (v.has_linked_sales !== undefined && typeof v.has_linked_sales !== "boolean") ||
     (v.completion_mode !== undefined && !["automatic", "manual"].includes(v.completion_mode)) ||
     !Array.isArray(v.history) ||
     v.history.length > 100 ||
@@ -155,4 +162,49 @@ export async function adjustAppointmentPrice(
   )
     invalid();
   return out;
+}
+
+export type AppointmentScheduleSelection = { service_id: string; professional_id: string };
+export async function appointmentScheduleAvailability(
+  scope: ShopRequest,
+  id: string,
+  selection: AppointmentScheduleSelection,
+  date: string,
+  signal: AbortSignal,
+) {
+  return parseAvailability(
+    await requestJSON(
+      path(scope, id) + "/schedule/availability?" + new URLSearchParams({ ...selection, date }),
+      {
+        authenticated: true,
+        expectedUserID: scope.userID,
+        signal,
+      },
+    ),
+  );
+}
+
+export async function saveAppointmentSchedule(
+  scope: ShopRequest,
+  id: string,
+  body: AppointmentScheduleSelection & { starts_at: string; expected_version: number },
+  signal: AbortSignal,
+) {
+  const result = parse(
+    await requestJSON(path(scope, id) + "/schedule", {
+      method: "PUT",
+      body,
+      authenticated: true,
+      expectedUserID: scope.userID,
+      signal,
+    }),
+    id,
+  );
+  if (
+    result.service_id !== body.service_id ||
+    result.appointment.professional_id !== body.professional_id ||
+    Date.parse(result.appointment.starts_at) !== Date.parse(body.starts_at)
+  )
+    invalid();
+  return result;
 }

@@ -45,6 +45,8 @@ type AppointmentLifecycleOutput struct {
 	HistoryTruncated bool
 	Replayed         bool
 	ResultVersion    int64
+	HasLinkedSales   bool
+	ScheduleEditable bool
 }
 type AppointmentLifecycleAccess interface {
 	// Called after locking the appointment's professional; owner covers the
@@ -63,8 +65,12 @@ type AppointmentLifecycleStore interface {
 	CompleteStatusCommand(context.Context, LifecycleScope, StatusCommandKey, uuid.UUID, int64) error
 }
 type AppointmentLifecycleTx struct {
-	Access AppointmentLifecycleAccess
-	Store  AppointmentLifecycleStore
+	Access    AppointmentLifecycleAccess
+	Store     AppointmentLifecycleStore
+	Edit      AppointmentScheduleStore
+	Schedule  ScheduleGuard
+	Catalog   BookableCatalogReader
+	Reminders AppointmentReminderRescheduler
 }
 type AppointmentLifecycleTransactor interface {
 	WithinAppointmentLifecycleTx(context.Context, func(context.Context, AppointmentLifecycleTx) error) error
@@ -120,6 +126,13 @@ func authorizeAppointment(ctx context.Context, tx AppointmentLifecycleTx, scope 
 	}
 	if err := tx.Store.LockProfessional(ctx, scope.ShopID, professional); err != nil {
 		return err
+	}
+	current, found, err := tx.Store.ReadReference(ctx, scope.ShopID, id)
+	if err != nil {
+		return err
+	}
+	if !found || current != professional {
+		return domain.ErrAppointmentVersionConflict
 	}
 	return tx.Access.RequireAppointmentAccess(ctx, scope, professional)
 }

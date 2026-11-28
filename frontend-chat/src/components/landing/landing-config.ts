@@ -4,11 +4,12 @@ export const PRODUCT_NAME = "Na Regua";
 
 // Monthly price as charged by the Stripe price in STRIPE_MONTHLY_PRICE_ID.
 // Keep both in step: the checkout always shows the real amount before payment.
-export const PRICE_LABEL = (process.env.NEXT_PUBLIC_LANDING_PRICE ?? "").trim() || "R$ 49,90/mês";
+export const PRICE_LABEL = (process.env.NEXT_PUBLIC_LANDING_PRICE ?? "").trim() || "R$ 39,90/mês";
 
-// Free trial days advertised on the landing page. Leave 0 until the checkout
-// really grants a trial; the page then promises free setup instead.
-const trialDays = Number.parseInt(process.env.NEXT_PUBLIC_TRIAL_DAYS ?? "0", 10);
+// Free trial days advertised on the landing page (7 by default). Set
+// NEXT_PUBLIC_TRIAL_DAYS=0 to promise only free setup while the checkout
+// does not grant a trial (see backend-chat/docs/teste-gratis-7-dias.md).
+const trialDays = Number.parseInt(process.env.NEXT_PUBLIC_TRIAL_DAYS ?? "7", 10);
 export const TRIAL_DAYS =
   Number.isInteger(trialDays) && trialDays > 0 && trialDays <= 90 ? trialDays : 0;
 

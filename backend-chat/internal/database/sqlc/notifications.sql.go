@@ -38,9 +38,9 @@ func (q *Queries) CreateNotificationPolicy(ctx context.Context, arg CreateNotifi
 }
 
 const findAppointmentNotificationJobs = `-- name: FindAppointmentNotificationJobs :many
-SELECT j.id,j.kind,j.delivery_state,j.delivery_reason,j.delivery_lease_until,j.dispatch_mode,j.due_at,j.expires_at,j.state,
+SELECT DISTINCT ON (j.kind) j.id,j.kind,j.delivery_state,j.delivery_reason,j.delivery_lease_until,j.dispatch_mode,j.due_at,j.expires_at,j.state,
  COALESCE((SELECT a.receipt_state FROM notification_attempts a WHERE a.shop_id=j.shop_id AND a.job_id=j.id ORDER BY a.attempt_number DESC LIMIT 1),0)::smallint AS receipt_state
-FROM notification_jobs j WHERE j.shop_id=$1 AND j.appointment_id=$2 ORDER BY j.kind
+FROM notification_jobs j WHERE j.shop_id=$1 AND j.appointment_id=$2 ORDER BY j.kind,j.schedule_generation DESC
 `
 
 type FindAppointmentNotificationJobsParams struct {
@@ -90,6 +90,49 @@ func (q *Queries) FindAppointmentNotificationJobs(ctx context.Context, arg FindA
 		return nil, err
 	}
 	return items, nil
+}
+
+const findRescheduleNotificationPayload = `-- name: FindRescheduleNotificationPayload :one
+SELECT p.schedule_generation,p.payload_version,p.payload_key_id,p.encrypted_payload,p.payload_expires_at,c.phone_e164
+FROM public.customer_booking_message_permissions permission
+JOIN public.customers c ON c.shop_id=permission.shop_id AND c.id=permission.customer_id
+JOIN LATERAL (
+    SELECT schedule_generation,payload_version,payload_key_id,encrypted_payload,payload_expires_at
+    FROM public.appointment_notification_plans
+    WHERE shop_id=permission.shop_id AND appointment_id=permission.appointment_id
+      AND encrypted_payload IS NOT NULL AND payload_expires_at>clock_timestamp()
+    ORDER BY schedule_generation DESC LIMIT 1
+) p ON TRUE
+WHERE permission.shop_id=$1 AND permission.appointment_id=$2 AND permission.allowed AND permission.revoked_at IS NULL
+FOR SHARE OF permission,c
+`
+
+type FindRescheduleNotificationPayloadParams struct {
+	ShopID        uuid.UUID `json:"shop_id"`
+	AppointmentID uuid.UUID `json:"appointment_id"`
+}
+
+type FindRescheduleNotificationPayloadRow struct {
+	ScheduleGeneration int64              `json:"schedule_generation"`
+	PayloadVersion     pgtype.Int4        `json:"payload_version"`
+	PayloadKeyID       pgtype.Text        `json:"payload_key_id"`
+	EncryptedPayload   []byte             `json:"encrypted_payload"`
+	PayloadExpiresAt   pgtype.Timestamptz `json:"payload_expires_at"`
+	PhoneE164          string             `json:"phone_e164"`
+}
+
+func (q *Queries) FindRescheduleNotificationPayload(ctx context.Context, arg FindRescheduleNotificationPayloadParams) (FindRescheduleNotificationPayloadRow, error) {
+	row := q.db.QueryRow(ctx, findRescheduleNotificationPayload, arg.ShopID, arg.AppointmentID)
+	var i FindRescheduleNotificationPayloadRow
+	err := row.Scan(
+		&i.ScheduleGeneration,
+		&i.PayloadVersion,
+		&i.PayloadKeyID,
+		&i.EncryptedPayload,
+		&i.PayloadExpiresAt,
+		&i.PhoneE164,
+	)
+	return i, err
 }
 
 const getBookingNotificationPolicy = `-- name: GetBookingNotificationPolicy :one

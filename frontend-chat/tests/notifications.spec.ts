@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { installSupabaseSession, mockAdminAccess, testShop, emptyAgenda } from "./supabase-fixture";
 
 const base = "http://127.0.0.1:8080/api/v1/admin/shops/" + testShop.slug;
@@ -36,7 +36,7 @@ const appointment = {
   customer_phone: "+5511912345678",
 };
 
-test("owner connects with private temporary QR and saves manual preferences", async ({ page }) => {
+async function mockSettingsPage(page: Page) {
   await installSupabaseSession(page);
   await mockAdminAccess(page);
   await page.route(base + "/settings", (route) =>
@@ -51,6 +51,10 @@ test("owner connects with private temporary QR and saves manual preferences", as
       },
     }),
   );
+}
+
+test("owner connects with private temporary QR and saves manual preferences", async ({ page }) => {
+  await mockSettingsPage(page);
   await page.route(base + "/notifications/settings", (route) =>
     route.fulfill({
       json:
@@ -86,6 +90,59 @@ test("owner connects with private temporary QR and saves manual preferences", as
   await expect(section.getByText(/Preferências de WhatsApp salvas/)).toBeVisible();
   await expect(section.getByLabel("Forma de enviar o lembrete")).toHaveValue("request");
   await page.screenshot({ path: "test-results/whatsapp-settings.png", fullPage: true });
+});
+
+test("automatic reminder uses hours and keeps the exact minutes of an existing setting", async ({
+  page,
+}) => {
+  await mockSettingsPage(page);
+  let current = {
+    ...settings,
+    delivery_mode: "automatic",
+    automatic_available: true,
+    reminder_lead_minutes: 61,
+  };
+  const savedMinutes: number[] = [];
+  await page.route(base + "/whatsapp/connection", (route) => route.fulfill({ json: connection }));
+  await page.route(base + "/notifications/settings", (route) => {
+    if (route.request().method() === "PUT") {
+      const body = route.request().postDataJSON();
+      savedMinutes.push(body.reminder_lead_minutes);
+      current = { ...current, ...body, version: current.version + 1 };
+    }
+    return route.fulfill({ json: current });
+  });
+
+  await page.goto(`/admin/${testShop.slug}/configuracoes?aba=whatsapp`);
+  const section = page.getByRole("region", { name: "WhatsApp da barbearia" });
+  const hours = section.getByLabel("Antecedência do lembrete (horas)");
+  const save = section.getByRole("button", { name: "Salvar preferências de WhatsApp" });
+  await expect(hours).toHaveValue("1,0167");
+  await section.getByRole("checkbox").check();
+  await save.click();
+  await expect(hours).toBeEnabled();
+  await expect(save).toBeDisabled();
+  expect(savedMinutes).toEqual([61]);
+
+  await hours.fill("169");
+  await hours.blur();
+  await expect(hours).toHaveAttribute("aria-invalid", "true");
+  await save.click();
+  expect(savedMinutes).toEqual([61]);
+
+  await hours.fill("1,5");
+  await save.click();
+  await expect(hours).toBeEnabled();
+  await expect(save).toBeDisabled();
+  expect(savedMinutes).toEqual([61, 90]);
+
+  await hours.fill("24");
+  await save.click();
+  await expect(hours).toBeEnabled();
+  await expect(save).toBeDisabled();
+  expect(savedMinutes).toEqual([61, 90, 1440]);
+  await page.reload();
+  await expect(hours).toHaveValue("24");
 });
 
 test("manual reminder is sent once and uncertain result blocks repetition", async ({ page }) => {

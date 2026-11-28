@@ -11,12 +11,14 @@ export function AppointmentDetails({
   timezone,
   onSell,
   onAdjustPrice,
+  onEdit,
   completionMode,
 }: {
   item: AdminAppointment;
   timezone: string;
   onSell?: () => void;
   onAdjustPrice?: () => void;
+  onEdit?: () => void;
   completionMode?: "automatic" | "manual";
 }) {
   const details = [
@@ -58,6 +60,7 @@ export function AppointmentDetails({
           </div>
         ))}
       </dl>
+      {onEdit && <Button onClick={onEdit}>Editar agendamento</Button>}
       {onAdjustPrice && (
         <Button variant="secondary" onClick={onAdjustPrice}>
           Ajustar valor do serviço

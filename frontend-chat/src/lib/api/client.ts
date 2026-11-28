@@ -50,7 +50,16 @@ const messages: Record<string, string> = {
   report_unavailable: "Não foi possível validar os dados do relatório. Atualize a consulta.",
   invalid_appointment_status: "Escolha uma situação válida e informe o motivo em uma única linha.",
   appointment_version_changed:
-    "O atendimento mudou, possivelmente pela conclusão automática. Atualize os detalhes e revise a alteração.",
+    "O atendimento mudou. Confira os detalhes atuais antes de tentar novamente.",
+  invalid_appointment_edit: "Confira o serviço, o barbeiro e a data selecionados.",
+  appointment_edit_option_unavailable:
+    "Este barbeiro não está disponível para o serviço escolhido. Confira a seleção.",
+  appointment_edit_closed:
+    "Este atendimento já começou ou foi encerrado. Confira a situação na agenda.",
+  appointment_edit_has_sales:
+    "Este atendimento tem uma venda vinculada. Você pode mudar o serviço ou o horário com o mesmo barbeiro.",
+  appointment_edit_unavailable:
+    "Não conseguimos confirmar os dados do agendamento. Tente novamente ou consulte os detalhes.",
   appointment_status_unchanged:
     "O atendimento já está nessa situação. Atualize os detalhes antes de corrigir.",
   appointment_transition_too_early:

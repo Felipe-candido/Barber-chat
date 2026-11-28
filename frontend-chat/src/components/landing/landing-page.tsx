@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Check } from "lucide-react";
 import { PRICE_LABEL, PRODUCT_NAME, TRIAL_DAYS, whatsAppHref } from "./landing-config";
+import { ChatPreview } from "./chat-preview";
 import styles from "./landing.module.css";
 import { InstallAppButton } from "../pwa/install-app-button";
 
@@ -233,14 +234,7 @@ export function LandingPage({ channel }: { channel: string }) {
                 </li>
               </ul>
             </div>
-            <Image
-              className={styles.shot}
-              src="/landing/m-whatsapp-lembrete-card.webp"
-              alt="Atendimento com a confirmação lida e o lembrete pronto para envio"
-              width={960}
-              height={1034}
-              sizes="(max-width: 900px) 92vw, 480px"
-            />
+            <ChatPreview />
           </div>
         </section>
 

@@ -104,6 +104,84 @@ paths:
       responses:
         '204': {description: Allowed origin, method and headers}
         '403': {description: Origin or preflight denied}
+  schedule:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+      - {$ref: '#/components/parameters/ID'}
+    put:
+      operationId: editAppointmentSchedule
+      summary: Move an upcoming appointment or change its service
+      description: Revalidates the staff role, service assignment, working hours, time off and calendar occupancy. Owners may transfer to another professional in the shop unless a sale is linked. Barbers can edit only appointments of their own professional. Exact retries return the saved appointment without another edit. Changes increment the appointment version and invalidate old pending notifications.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [service_id, professional_id, starts_at, expected_version]
+              properties:
+                service_id: {type: string, format: uuid}
+                professional_id: {type: string, format: uuid}
+                starts_at: {type: string, format: date-time}
+                expected_version: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Updated appointment details, private and no-store
+          content: {application/json: {schema: {$ref: '#/components/schemas/Detail'}}}
+        '400': {description: Invalid JSON, UUID or unexpected query}
+        '401': {description: Authentication required}
+        '403': {description: Staff does not cover this appointment and target professional}
+        '404': {description: Appointment not found in this shop}
+        '409': {description: Version changed, appointment closed, linked sale, option or slot unavailable}
+        '413': {description: Body too large}
+        '415': {description: application/json required}
+        '422': {description: Invalid appointment edit}
+        '503': {description: Schedule update could not be confirmed}
+    options:
+      responses:
+        '204': {description: Allowed preflight}
+        '403': {description: Origin or preflight denied}
+  scheduleAvailability:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+      - {$ref: '#/components/parameters/ID'}
+      - {in: query, name: service_id, required: true, schema: {type: string, format: uuid}}
+      - {in: query, name: professional_id, required: true, schema: {type: string, format: uuid}}
+      - {in: query, name: date, required: true, schema: {type: string, format: date}}
+    get:
+      operationId: listAppointmentEditAvailability
+      summary: List eligible times, excluding this appointment from busy intervals
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Availability in the appointment timezone
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shop_timezone, slots]
+                properties:
+                  shop_timezone: {type: string}
+                  slots:
+                    type: array
+                    items:
+                      type: object
+                      required: [starts_at, ends_at]
+                      properties:
+                        starts_at: {type: string, format: date-time}
+                        ends_at: {type: string, format: date-time}
+        '401': {description: Authentication required}
+        '403': {description: Staff does not cover this appointment and target professional}
+        '404': {description: Appointment not found in this shop}
+        '409': {description: Appointment closed, version changed, linked sale or option unavailable}
+        '422': {description: Invalid availability query or date outside the booking window}
+        '503': {description: Availability temporarily unavailable}
+    options:
+      responses:
+        '204': {description: Allowed preflight}
+        '403': {description: Origin or preflight denied}
 components:
   parameters:
     Slug: {in: path, name: slug, required: true, schema: {type: string}}
@@ -137,9 +215,12 @@ components:
         occurred_at: {type: string, format: date-time}
     Detail:
       type: object
-      required: [appointment, history, history_truncated, replayed, result_version, completion_mode]
+      required: [appointment, history, history_truncated, replayed, result_version, completion_mode, service_id, schedule_editable, has_linked_sales]
       properties:
         appointment: {$ref: '#/components/schemas/AdminAppointment'}
+        service_id: {type: string, format: uuid}
+        schedule_editable: {type: boolean, description: Scheduled or confirmed and still before the start}
+        has_linked_sales: {type: boolean, description: Any linked sale prevents reassignment to another professional}
         completion_mode: {type: string, enum: [automatic, manual], description: Current shop policy; never rewrites past completion source or history}
         history: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/Event'}}
         history_truncated: {type: boolean, description: Only the 100 newest events are included; pre-migration transitions are not fabricated}
