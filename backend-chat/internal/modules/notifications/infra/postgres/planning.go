@@ -29,6 +29,14 @@ func (s *PlanningStore) Policy(ctx context.Context, shopID uuid.UUID) (domain.Po
 }
 
 func (s *PlanningStore) Save(ctx context.Context, input app.PrepareBookingNotificationsInput, prepared app.PreparedBookingNotifications) error {
+	return s.save(ctx, input, prepared, true)
+}
+
+func (s *PlanningStore) SaveRescheduledReminder(ctx context.Context, input app.PrepareBookingNotificationsInput, prepared app.PreparedBookingNotifications) error {
+	return s.save(ctx, input, prepared, false)
+}
+
+func (s *PlanningStore) save(ctx context.Context, input app.PrepareBookingNotificationsInput, prepared app.PreparedBookingNotifications, includeConfirmation bool) error {
 	params := db.InsertBookingNotificationPlanParams{
 		ShopID: input.ShopID, AppointmentID: input.AppointmentID, ScheduleGeneration: input.ScheduleGeneration,
 		PolicyVersion: prepared.Schedule.PolicyVersion, CreatedAt: stamp(input.CreatedAt),
@@ -54,7 +62,7 @@ func (s *PlanningStore) Save(ctx context.Context, input app.PrepareBookingNotifi
 	}{
 		{"booking_confirmation", prepared.Schedule.Confirmation}, {"booking_reminder", prepared.Schedule.Reminder},
 	} {
-		if !job.window.Valid() {
+		if !job.window.Valid() || (job.kind == "booking_confirmation" && !includeConfirmation) {
 			continue
 		}
 		id, err := uuid.NewRandom()

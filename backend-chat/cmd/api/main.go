@@ -246,9 +246,18 @@ func run(
 	})
 	timeOffHandler := bookinghttp.NewTimeOffHandler(bookingapp.NewManageTimeOff(timeOffTx, clock), cfg.OperationTimeout, logger)
 	lifecycleTx := bookingpostgres.NewLifecycleTransactor(pool, func(q *db.Queries) bookingapp.AppointmentLifecycleTx {
-		return bookingapp.AppointmentLifecycleTx{Access: identitypostgres.NewRepository(q), Store: bookingpostgres.NewLifecycleStore(q)}
+		store := bookingpostgres.NewLifecycleStore(q)
+		tx := bookingapp.AppointmentLifecycleTx{
+			Access: identitypostgres.NewRepository(q), Store: store, Edit: store,
+			Schedule: bookingpostgres.NewRepository(q), Catalog: catalogpostgres.NewRepository(q),
+		}
+		if cfg.NotificationPlanningEnabled {
+			tx.Reminders = notificationsinfra.NewRescheduleReminder(q, prepareNotifications, payloadOpener)
+		}
+		return tx
 	})
 	lifecycleHandler := bookinghttp.NewLifecycleHandler(bookingapp.NewManageAppointmentStatus(lifecycleTx), cfg.OperationTimeout, logger)
+	appointmentEditHandler := bookinghttp.NewAppointmentEditHandler(bookingapp.NewManageAppointmentEdit(lifecycleTx), cfg.OperationTimeout, logger)
 	completionSettingsTx := bookingpostgres.NewCompletionSettingsTransactor(pool, func(q *db.Queries) bookingapp.CompletionSettingsAccess {
 		return identitypostgres.NewCompletionSettingsAccess(q)
 	})
@@ -296,6 +305,7 @@ func run(
 		Agenda:                 agendaHandler,
 		TimeOff:                timeOffHandler,
 		AppointmentLifecycle:   lifecycleHandler,
+		AppointmentEdit:        appointmentEditHandler,
 		CompletionSettings:     completionSettingsHandler,
 		Accounts:               accountHandler,
 		Authenticate:           authenticate,

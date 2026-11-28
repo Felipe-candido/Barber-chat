@@ -119,6 +119,120 @@ async function open(page: Page) {
   return dialog;
 }
 
+test("edit an appointment from the calendar and recover when another booking takes the slot", async ({
+  page,
+}) => {
+  const app = await setup(page);
+  const originalService = "88888888-8888-4888-8888-888888888888";
+  const newService = "99999999-9999-4999-8999-999999999999";
+  app.current = {
+    ...app.current,
+    service_id: originalService,
+    schedule_editable: true,
+    has_linked_sales: false,
+    appointment: {
+      ...app.current.appointment,
+      status: "scheduled",
+      version: 1,
+      status_source: "booking",
+      status_reason: "",
+    },
+    history: [],
+    result_version: 1,
+  };
+  const service = {
+    id: originalService,
+    name: "Corte",
+    duration_minutes: 40,
+    price_cents: 5000,
+    currency: "BRL",
+    active: true,
+    description: "",
+  };
+  await page.route(base + "/services", (route) =>
+    route.fulfill({
+      json: [service, { ...service, id: newService, name: "Barba", duration_minutes: 30 }],
+    }),
+  );
+  await page.route(base + "/booking/professionals?*", (route) =>
+    route.fulfill({
+      json: {
+        shop_name: testShop.name,
+        shop_timezone: "America/Sao_Paulo",
+        today: "2026-10-03",
+        last_booking_date: "2026-12-31",
+        professionals: [
+          { id: profB, name: "Barbeiro da reserva" },
+          { id: profA, name: "Novo barbeiro" },
+        ],
+      },
+    }),
+  );
+  const newDate = "2026-10-05";
+  const firstSlot = { starts_at: newDate + "T13:30:00Z", ends_at: newDate + "T14:00:00Z" };
+  const secondSlot = { starts_at: newDate + "T14:00:00Z", ends_at: newDate + "T14:30:00Z" };
+  let attempts = 0;
+  const schedule = base + "/appointments/" + id + "/schedule";
+  await page.route(schedule + "/availability?*", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const slots =
+      query.get("date") === newDate
+        ? attempts
+          ? [secondSlot]
+          : [firstSlot, secondSlot]
+        : [
+            {
+              starts_at: app.current.appointment.starts_at,
+              ends_at: app.current.appointment.ends_at,
+            },
+          ];
+    return route.fulfill({ json: { shop_timezone: "America/Sao_Paulo", slots } });
+  });
+  await page.route(schedule, (route) => {
+    attempts++;
+    expect(route.request().method()).toBe("PUT");
+    expect(route.request().postDataJSON()).toEqual({
+      service_id: newService,
+      professional_id: profA,
+      starts_at: attempts === 1 ? firstSlot.starts_at : secondSlot.starts_at,
+      expected_version: 1,
+    });
+    if (attempts === 1)
+      return route.fulfill({ status: 409, json: { error: { code: "slot_unavailable" } } });
+    app.current = {
+      ...app.current,
+      service_id: newService,
+      appointment: {
+        ...app.current.appointment,
+        ...secondSlot,
+        version: 2,
+        service_name: "Barba",
+        professional_id: profA,
+        professional_name: "Novo barbeiro",
+      },
+      result_version: 2,
+    };
+    return route.fulfill({ json: app.current });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const dialog = await open(page);
+  await dialog.getByRole("button", { name: "Editar agendamento", exact: true }).click();
+  await expect(dialog.getByLabel("Data")).toHaveValue("2026-10-03");
+  await expect(dialog.getByLabel("Horário")).toHaveValue("2026-10-03T12:30:00Z");
+  await dialog.getByLabel("Serviço", { exact: true }).selectOption(newService);
+  await dialog.getByLabel("Barbeiro", { exact: true }).selectOption(profA);
+  await dialog.getByLabel("Data").fill(newDate);
+  await dialog.getByLabel("Horário").selectOption(firstSlot.starts_at);
+  await dialog.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(dialog.getByText(/Esse horário não está mais disponível/)).toBeVisible();
+  await expect(dialog.getByLabel("Horário")).toHaveValue("");
+  await dialog.getByLabel("Horário").selectOption(secondSlot.starts_at);
+  await dialog.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".agenda-list-item")).toContainText(/Barba com Novo barbeiro/);
+});
+
 test("the agenda keeps the booking price and shows the adjusted service value", async ({
   page,
 }) => {

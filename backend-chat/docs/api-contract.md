@@ -150,6 +150,23 @@ com autor e horário. Repetir um valor que já está salvo não duplica o regist
 Um valor diferente com versão antiga exige recarregar. A operação não registra
 pagamento nem altera vendas de produtos. Requer a migration 00032.
 
+## Edição de agendamentos
+
+Na agenda, **Editar agendamento** altera serviço, barbeiro, data e hora de uma
+reserva agendada ou confirmada antes do início. O dono atua na unidade toda e o
+barbeiro no seu próprio calendário. Uma venda vinculada bloqueia a troca de
+barbeiro. O preço ajustado manualmente continua aplicado; trocar de serviço
+captura o nome, a duração e o preço de catálogo do novo serviço.
+
+`GET /api/v1/admin/shops/{slug}/appointments/{appointmentID}/schedule/availability`
+recebe `service_id`, `professional_id` e `date`. `PUT .../schedule` recebe
+`service_id`, `professional_id`, `starts_at` e `expected_version`. A disponibilidade
+desconsidera a própria reserva, e é recalculada no PUT; um horário ocupado ou uma
+versão desatualizada retorna 409. O código de consulta acompanha a reserva.
+
+A mudança invalida envios pendentes. Um lembrete elegível é recalculado quando
+há autorização e dados de envio ainda válidos. Veja [ADR 0054](adr/0054-edit-upcoming-appointments.md).
+
 ## Produtos e estoque administrativos
 
 API e painel administrativo implementados. GET /api/v1/admin/shops/{slug}/products

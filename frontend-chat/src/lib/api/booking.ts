@@ -166,7 +166,7 @@ export async function listAvailability(
     professional_id: professionalId,
     date,
   });
-  const result = record(
+  return parseAvailability(
     await requestJSON(
       (staffUserID === undefined
         ? base(slug)
@@ -176,6 +176,10 @@ export async function listAvailability(
       { signal, authenticated: staffUserID !== undefined, expectedUserID: staffUserID },
     ),
   );
+}
+
+export function parseAvailability(value: unknown): Availability {
+  const result = record(value);
   if (!timezone(result.shop_timezone) || !Array.isArray(result.slots)) invalid();
   return { shop_timezone: result.shop_timezone, slots: result.slots.map(interval) };
 }

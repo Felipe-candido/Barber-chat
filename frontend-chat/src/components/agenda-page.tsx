@@ -38,7 +38,7 @@ export function AgendaPage() {
   // The API loads one month grid (six full weeks); fetch another only when the period leaves it.
   function navigate(day: string, nextView: AgendaView = view) {
     setFocusDay(day);
-    if (!data) return;
+    if (!data) return false;
     const covered = (key: string) => key >= data.from_date && key < data.until_date;
     const weekStart = startOfWeek(parseDate(day));
     const needsMonth =
@@ -51,6 +51,7 @@ export function AgendaPage() {
       setSelected(null);
       showMonth(day.slice(0, 7));
     }
+    return needsMonth;
   }
   function changeView(next: AgendaView) {
     setView(next);
@@ -154,6 +155,10 @@ export function AgendaPage() {
               onSaved={() => {
                 setSelected(null);
                 refresh();
+              }}
+              onRescheduled={(day) => {
+                setSelected(null);
+                if (!navigate(day)) refresh();
               }}
               onSell={(item) => {
                 setSelling(item);

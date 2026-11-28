@@ -31,6 +31,7 @@ type Appointment struct {
 	StatusSource     string             `json:"status_source"`
 	StatusReason     string             `json:"status_reason"`
 	StatusActorID    pgtype.UUID        `json:"status_actor_id"`
+	ScheduleEditorID pgtype.UUID        `json:"schedule_editor_id"`
 }
 
 type AppointmentCompletionPolicy struct {
@@ -60,6 +61,16 @@ type AppointmentPriceAdjustment struct {
 	PriceCents    int64              `json:"price_cents"`
 	ActorID       uuid.UUID          `json:"actor_id"`
 	OccurredAt    pgtype.Timestamptz `json:"occurred_at"`
+}
+
+type AppointmentScheduleEdit struct {
+	ShopID           uuid.UUID          `json:"shop_id"`
+	AppointmentID    uuid.UUID          `json:"appointment_id"`
+	Version          int64              `json:"version"`
+	ActorID          uuid.UUID          `json:"actor_id"`
+	PreviousSchedule []byte             `json:"previous_schedule"`
+	NewSchedule      []byte             `json:"new_schedule"`
+	OccurredAt       pgtype.Timestamptz `json:"occurred_at"`
 }
 
 type AppointmentStatusCommand struct {

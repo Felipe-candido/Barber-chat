@@ -1,10 +1,10 @@
-# Tarefa: teste grátis de 7 dias e mensalidade de R$ 49,90
+# Tarefa: teste grátis de 7 dias e mensalidade de R$ 39,90
 
 Pedido do dono do produto (10/11/2026). Escrito para o Codex implementar no backend.
 
 ## O que o produto precisa
 
-- Mensalidade de **R$ 49,90** (4990 centavos, BRL, mensal).
+- Mensalidade de **R$ 39,90** (3990 centavos, BRL, mensal).
 - **7 dias grátis** ao assinar: a barbearia publica o link e recebe agendamentos
   durante o teste; a primeira cobrança acontece no 8º dia.
 - Cancelar durante o teste não gera cobrança.
@@ -37,7 +37,7 @@ Pedido do dono do produto (10/11/2026). Escrito para o Codex implementar no back
 - Ao fim do teste, só a fatura paga confirmada estende a cobertura (regra atual).
 - Elegibilidade: teste só se a barbearia nunca teve subscription/attempt pago;
   registrar isso no banco para não depender só do Stripe.
-- Oferta mostrada antes do checkout: "7 dias grátis, depois R$ 49,90/mês"; o
+- Oferta mostrada antes do checkout: "7 dias grátis, depois R$ 39,90/mês"; o
   `OfferID` deve mudar se `trial_days` mudar.
 - Testes: checkout com teste, webhook `customer.subscription.created` em
   `trialing`, `trial_will_end`, primeira fatura paga, cancelamento no teste,
@@ -46,6 +46,7 @@ Pedido do dono do produto (10/11/2026). Escrito para o Codex implementar no back
 ## Configuração (fora do código)
 
 - No Stripe (modo teste), criar o produto "Na Regua" com price mensal de
-  R$ 49,90 BRL **sem** trial no price; usar o ID em `STRIPE_MONTHLY_PRICE_ID`.
-- Frontend: quando o teste estiver no ar, definir `NEXT_PUBLIC_TRIAL_DAYS=7`
-  na Netlify. Até lá a landing promete só "configure grátis" e mostra R$ 49,90.
+  R$ 39,90 BRL **sem** trial no price; usar o ID em `STRIPE_MONTHLY_PRICE_ID`.
+- Frontend: a landing já anuncia 7 dias grátis por padrão (28/11/2026).
+  Enquanto o checkout cobrar no primeiro dia, a Netlify deve ter
+  `NEXT_PUBLIC_TRIAL_DAYS=0`; remova a variável quando o teste estiver no ar.

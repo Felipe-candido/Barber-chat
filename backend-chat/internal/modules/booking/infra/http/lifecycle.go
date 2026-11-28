@@ -48,6 +48,9 @@ type lifecycleResponse struct {
 	HistoryTruncated bool                     `json:"history_truncated"`
 	Replayed         bool                     `json:"replayed"`
 	ResultVersion    int64                    `json:"result_version"`
+	ServiceID        uuid.UUID                `json:"service_id"`
+	HasLinkedSales   bool                     `json:"has_linked_sales"`
+	ScheduleEditable bool                     `json:"schedule_editable"`
 }
 
 func lifecycleReceipt(out application.AppointmentLifecycleOutput) lifecycleResponse {
@@ -60,9 +63,17 @@ func lifecycleReceipt(out application.AppointmentLifecycleOutput) lifecycleRespo
 		}
 		history = append(history, statusEventResponse{e.Version, e.PreviousStatus, e.Status, e.Source, actor, e.Reason, e.OccurredAt})
 	}
-	return lifecycleResponse{Appointment: adminReceipt(out.Appointment), History: history, HistoryTruncated: out.HistoryTruncated, Replayed: out.Replayed, ResultVersion: out.ResultVersion, CompletionMode: out.CompletionMode}
+	return lifecycleResponse{Appointment: adminReceipt(out.Appointment), History: history, HistoryTruncated: out.HistoryTruncated, Replayed: out.Replayed, ResultVersion: out.ResultVersion, CompletionMode: out.CompletionMode, ServiceID: out.Appointment.ServiceID, HasLinkedSales: out.HasLinkedSales, ScheduleEditable: out.ScheduleEditable}
 }
 func lifecycleScope(w http.ResponseWriter, r *http.Request) (application.LifecycleScope, uuid.UUID, bool) {
+	if r.URL.RawQuery != "" {
+		response.Error(w, 400, "invalid_appointment_query", "query parameters are not supported")
+		return application.LifecycleScope{}, uuid.Nil, false
+	}
+	return appointmentStaffScope(w, r)
+}
+
+func appointmentStaffScope(w http.ResponseWriter, r *http.Request) (application.LifecycleScope, uuid.UUID, bool) {
 	a, ok := requestctx.StaffIdentityFromContext(r.Context())
 	s, authorized := requestctx.ShopScopeFromContext(r.Context())
 	if !ok || !authorized || a.UserID == uuid.Nil || s.ShopID == uuid.Nil || s.UserID != a.UserID {
@@ -72,10 +83,6 @@ func lifecycleScope(w http.ResponseWriter, r *http.Request) (application.Lifecyc
 	id, err := uuid.Parse(chi.URLParam(r, "appointmentID"))
 	if err != nil || id == uuid.Nil {
 		response.Error(w, 400, "invalid_appointment_id", "appointment UUID required")
-		return application.LifecycleScope{}, uuid.Nil, false
-	}
-	if r.URL.RawQuery != "" {
-		response.Error(w, 400, "invalid_appointment_query", "query parameters are not supported")
 		return application.LifecycleScope{}, uuid.Nil, false
 	}
 	return application.LifecycleScope{ActorID: a.UserID, ShopID: s.ShopID}, id, true

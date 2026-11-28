@@ -34,9 +34,9 @@ func (b *NotificationDeliveryBookings) LockDeliveryBooking(ctx context.Context, 
 	if err != nil {
 		return notifications.DeliveryBooking{}, err
 	}
-	// A concurrent unsupported reassignment must not bypass the calendar lock.
+	// Retry under the new professional's lock if the appointment just moved.
 	if r.ProfessionalID != professional {
-		return notifications.DeliveryBooking{}, nil
+		return notifications.DeliveryBooking{}, notifications.ErrDeliveryUnavailable
 	}
 	return notifications.DeliveryBooking{CustomerID: r.CustomerID, ProfessionalID: r.ProfessionalID, Active: r.Status == "scheduled" || r.Status == "confirmed", StartsAt: r.StartsAt.Time.UTC(), EndsAt: r.EndsAt.Time.UTC(), ServiceName: r.ServiceName, ProfessionalName: r.ProfessionalName, PriceCents: r.PriceCents, Currency: r.Currency, Timezone: r.ShopTimezone}, nil
 }

@@ -26,6 +26,23 @@ const labels: Record<WhatsAppConnection["state"], string> = {
   disconnected: "Desconectado",
   unknown: "Conexão não confirmada",
 };
+
+const reminderHoursFormat = new Intl.NumberFormat("pt-BR", {
+  maximumFractionDigits: 4,
+  useGrouping: false,
+});
+const invalidReminderHours =
+  "Informe uma antecedência de 5 minutos a 168 horas. Use 1,5 para uma hora e meia.";
+
+function minutesFromHours(input: string): number | null {
+  const value = input.trim();
+  if (!/^\d+(?:[,.]\d+)?$/.test(value)) return null;
+  const hours = Number(value.replace(",", "."));
+  // The API stores whole minutes, including values saved before the hours field.
+  const minutes = Math.round(hours * 60);
+  return minutes >= 5 && hours <= 168 ? minutes : null;
+}
+
 export function WhatsAppSettings({
   slug,
   shopID,
@@ -45,15 +62,21 @@ export function WhatsAppSettings({
     [uncertain, setUncertain] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
+  const [reminderHours, setReminderHours] = useState<string | null>(null);
+  const [reminderError, setReminderError] = useState("");
   const controller = useRef<AbortController | null>(null),
     inFlight = useRef(false),
     alive = useRef(false);
+  const reminderMinutes =
+    draft?.delivery_mode === "automatic" && reminderHours !== null
+      ? minutesFromHours(reminderHours)
+      : draft?.reminder_lead_minutes;
   const dirty =
     !!draft &&
     !!settings &&
     (draft.enabled !== settings.enabled ||
       draft.delivery_mode !== settings.delivery_mode ||
-      draft.reminder_lead_minutes !== settings.reminder_lead_minutes);
+      reminderMinutes !== settings.reminder_lead_minutes);
   useUnsavedSettings(dirty, busy || uncertain);
   const refresh = useCallback(async () => {
     if (inFlight.current) return;
@@ -73,6 +96,8 @@ export function WhatsAppSettings({
       setConnection(status);
       setSettings(policy);
       setDraft(policy);
+      setReminderHours(null);
+      setReminderError("");
       setUncertain(false);
     } catch (cause) {
       if (!c.signal.aborted) {
@@ -150,6 +175,10 @@ export function WhatsAppSettings({
   }, [scope, connection, qr, busy, loading, uncertain]);
   async function command(action: "connect" | "disconnect" | "save") {
     if (inFlight.current || uncertain || !settings || !draft) return;
+    if (action === "save" && reminderMinutes == null) {
+      setReminderError(invalidReminderHours);
+      return;
+    }
     inFlight.current = true;
     setBusy(true);
     setError("");
@@ -177,10 +206,16 @@ export function WhatsAppSettings({
         setConnection(next);
         setNotice("Solicitação de desconexão registrada.");
       } else {
-        const next = await saveNotificationSettings(scope, draft, c.signal);
+        const next = await saveNotificationSettings(
+          scope,
+          { ...draft, reminder_lead_minutes: reminderMinutes ?? draft.reminder_lead_minutes },
+          c.signal,
+        );
         if (c.signal.aborted) return;
         setSettings(next);
         setDraft(next);
+        setReminderHours(null);
+        setReminderError("");
         setNotice("Preferências de WhatsApp salvas. A política vale para novos agendamentos.");
       }
     } catch (cause) {
@@ -326,9 +361,10 @@ export function WhatsAppSettings({
               label="Forma de enviar o lembrete"
               value={draft.delivery_mode}
               disabled={busy || uncertain}
-              onChange={(e) =>
-                setDraft({ ...draft, delivery_mode: e.target.value as "request" | "automatic" })
-              }
+              onChange={(e) => {
+                setReminderError("");
+                setDraft({ ...draft, delivery_mode: e.target.value as "request" | "automatic" });
+              }}
             >
               <option value="request">Manual, pelo botão na agenda</option>
               <option value="automatic" disabled={!draft.automatic_available}>
@@ -337,17 +373,22 @@ export function WhatsAppSettings({
             </SelectField>
             {draft.delivery_mode === "automatic" && (
               <TextField
-                label="Antecedência do lembrete (minutos)"
-                type="number"
-                min={5}
-                max={10080}
+                label="Antecedência do lembrete (horas)"
+                inputMode="decimal"
                 required
-                value={draft.reminder_lead_minutes}
-                disabled={busy || uncertain}
-                onChange={(e) =>
-                  setDraft({ ...draft, reminder_lead_minutes: Number(e.target.value) })
+                value={
+                  reminderHours ?? reminderHoursFormat.format(draft.reminder_lead_minutes / 60)
                 }
-                hint="1440 minutos = 24 horas. De 5 minutos a 7 dias."
+                disabled={busy || uncertain}
+                onChange={(e) => {
+                  setReminderHours(e.target.value);
+                  setReminderError("");
+                }}
+                onBlur={() => {
+                  if (reminderMinutes === null) setReminderError(invalidReminderHours);
+                }}
+                error={reminderError}
+                hint="Use 24 para um dia antes ou 1,5 para uma hora e meia."
               />
             )}
             <p className={local.muted}>

@@ -39,11 +39,12 @@ type BookableSelection struct {
 // Readers return a consistent observation of working hours, exceptions and
 // occupied intervals, but do not create or hold an appointment.
 type AvailabilityQuery struct {
-	ShopID         uuid.UUID
-	ServiceID      uuid.UUID
-	ProfessionalID uuid.UUID
-	LocalDate      string
-	ShopTimezone   string
+	ShopID               uuid.UUID
+	ServiceID            uuid.UUID
+	ProfessionalID       uuid.UUID
+	LocalDate            string
+	ShopTimezone         string
+	ExcludeAppointmentID uuid.UUID
 }
 
 // ClaimedReceipt stores the original response, including its one-appointment

@@ -17,6 +17,7 @@ import (
 	db "github.com/Felipe-candido/Barber-chat/internal/database/sqlc"
 	"github.com/Felipe-candido/Barber-chat/internal/httpapi"
 	billingpg "github.com/Felipe-candido/Barber-chat/internal/modules/billing/infra/postgres"
+	booking "github.com/Felipe-candido/Barber-chat/internal/modules/booking/application"
 	bookingpg "github.com/Felipe-candido/Barber-chat/internal/modules/booking/infra/postgres"
 	catalog "github.com/Felipe-candido/Barber-chat/internal/modules/catalog/application"
 	catalogpg "github.com/Felipe-candido/Barber-chat/internal/modules/catalog/infra/postgres"
@@ -418,6 +419,18 @@ func TestRecordProductSale(t *testing.T) {
 		out, err := register.Execute(ctx, in)
 		if err != nil || out.AppointmentID != appointment || out.ProfessionalID != professional {
 			t.Fatal("appointment not bound", err)
+		}
+		editTx := bookingpg.NewLifecycleTransactor(pool, func(q *db.Queries) booking.AppointmentLifecycleTx {
+			store := bookingpg.NewLifecycleStore(q)
+			return booking.AppointmentLifecycleTx{
+				Store: store, Edit: store, Access: identitypg.NewRepository(q),
+				Schedule: bookingpg.NewRepository(q), Catalog: catalogpg.NewRepository(q),
+			}
+		})
+		transfer := booking.AppointmentEditScope{LifecycleScope: booking.LifecycleScope{ShopID: shop, ActorID: owner}, AppointmentID: appointment}
+		selection := booking.AppointmentEditSelection{ProfessionalID: otherProfessional, ServiceID: service}
+		if _, err := booking.NewManageAppointmentEdit(editTx).Save(ctx, transfer, selection, time.Now().AddDate(0, 0, 2).Truncate(time.Minute), 1); !errors.Is(err, booking.ErrAppointmentHasSales) {
+			t.Fatal("professional reassignment with a linked sale was not blocked", err)
 		}
 		var status string
 		_ = pool.QueryRow(ctx, "SELECT status FROM appointments WHERE id=$1", appointment).Scan(&status)
