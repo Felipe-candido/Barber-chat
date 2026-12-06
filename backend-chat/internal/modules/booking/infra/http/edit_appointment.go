@@ -16,9 +16,14 @@ import (
 )
 
 type AppointmentEditHandler struct {
-	edit    *application.ManageAppointmentEdit
-	timeout time.Duration
-	logger  *slog.Logger
+	edit         *application.ManageAppointmentEdit
+	timeout      time.Duration
+	logger       *slog.Logger
+	confirmation application.BookingConfirmationDispatcher
+}
+
+func (h *AppointmentEditHandler) WithBookingConfirmation(dispatcher application.BookingConfirmationDispatcher) {
+	h.confirmation = dispatcher
 }
 
 func NewAppointmentEditHandler(edit *application.ManageAppointmentEdit, timeout time.Duration, logger *slog.Logger) *AppointmentEditHandler {
@@ -93,6 +98,9 @@ func (h *AppointmentEditHandler) Save(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	if h.confirmation != nil && !out.Replayed {
+		_, _ = h.confirmation.DispatchConfirmation(ctx, scope.ShopID, id, true)
+	}
 	response.JSON(w, 200, lifecycleReceipt(out))
 }
 
@@ -110,6 +118,8 @@ func (h *AppointmentEditHandler) fail(w http.ResponseWriter, r *http.Request, er
 		response.Error(w, 409, "appointment_edit_closed", "only upcoming appointments can be edited")
 	case errors.Is(err, application.ErrAppointmentHasSales):
 		response.Error(w, 409, "appointment_edit_has_sales", "linked sales prevent transferring this appointment")
+	case errors.Is(err, application.ErrAppointmentHasServiceItems):
+		response.Error(w, 409, "appointment_edit_has_services", "only the time can change for a combined booking")
 	case errors.Is(err, domain.ErrAppointmentVersionConflict):
 		response.Error(w, 409, "appointment_version_changed", "reload the appointment")
 	case errors.Is(err, application.ErrSlotUnavailable):

@@ -19,7 +19,10 @@ import (
 	"github.com/Felipe-candido/Barber-chat/internal/modules/booking/domain"
 	bookingpostgres "github.com/Felipe-candido/Barber-chat/internal/modules/booking/infra/postgres"
 	"github.com/Felipe-candido/Barber-chat/internal/modules/booking/infra/security"
+	catalogpg "github.com/Felipe-candido/Barber-chat/internal/modules/catalog/infra/postgres"
 	customers "github.com/Felipe-candido/Barber-chat/internal/modules/customers/infra"
+	identitypg "github.com/Felipe-candido/Barber-chat/internal/modules/identity/infra/postgres"
+	shopspg "github.com/Felipe-candido/Barber-chat/internal/modules/shops/infra/postgres"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -87,6 +90,78 @@ func TestBookingHTTPFlow(t *testing.T) {
 	}
 	if w := f.request("POST", "/appointments", body, key); w.Code != 409 || !strings.Contains(w.Body.String(), "idempotency_expired") {
 		t.Fatal("expired request can be replayed/reused")
+	}
+}
+
+func TestCounterOperations(t *testing.T) {
+	f := newBookingFixture(t)
+	reservation := bookingResult(t, f.request("POST", "/appointments", f.body(f.start, f.service), bookingKey()), 201)
+	options := f.request("POST", "/appointments/reschedule-options", map[string]any{"code": reservation.Code, "date": f.date}, "")
+	if options.Code != 200 || !strings.Contains(options.Body.String(), f.start.Add(time.Hour).Format(time.RFC3339)) {
+		t.Fatalf("public availability returned %d: %s", options.Code, options.Body)
+	}
+	input := map[string]any{"code": reservation.Code, "starts_at": f.start.Add(time.Hour), "version": 1}
+	changed := bookingResult(t, f.request("POST", "/appointments/reschedule", input, ""), 200)
+	if changed.Appointment.ID != reservation.Appointment.ID || !changed.Appointment.StartsAt.Equal(f.start.Add(time.Hour)) {
+		t.Fatal(changed)
+	}
+	replay := bookingResult(t, f.request("POST", "/appointments/reschedule", input, ""), 200)
+	if replay.Appointment != changed.Appointment {
+		t.Fatal("public reschedule replay changed the receipt")
+	}
+	if _, err := f.pool.Exec(f.ctx, "UPDATE shop_appointment_completion_settings SET cancellation_hours=168 WHERE shop_id=$1", f.shop); err != nil {
+		t.Fatal(err)
+	}
+	cancel := f.request("POST", "/appointments/cancel", map[string]string{"code": reservation.Code}, "")
+	if cancel.Code != 409 {
+		t.Fatalf("cancellation cutoff returned %d: %s", cancel.Code, cancel.Body)
+	}
+}
+
+func TestCounterOperationsWalkInAndWaitList(t *testing.T) {
+	f := newBookingFixture(t)
+	owner, barber := uuid.New(), uuid.New()
+	if _, err := f.pool.Exec(f.ctx, "INSERT INTO users(id,display_name) VALUES($1,'Owner'),($2,'Barber')", owner, barber); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(f.ctx, "INSERT INTO shop_memberships(user_id,shop_id,role,professional_id) VALUES($1,$3,'owner',NULL),($2,$3,'barber',$4)", owner, barber, f.shop, f.professional); err != nil {
+		t.Fatal(err)
+	}
+	clock, normalizer := booking.ClockFunc(time.Now), customers.ContactNormalizer{}
+	calendar := booking.NewManageTimeOff(bookingpostgres.NewTimeOffTransactor(f.pool, func(q *db.Queries) booking.TimeOffTx {
+		store := bookingpostgres.NewRepository(q)
+		return booking.TimeOffTx{Access: identitypg.NewRepository(q), Shops: shopspg.NewResolver(q), Store: store, WaitList: store, Catalog: catalogpg.NewRepository(q)}
+	}), clock)
+	scope := booking.StaffBookingScope{UserID: owner, ShopID: f.shop}
+	if _, err := calendar.SavePeriod(f.ctx, scope, f.professional, uuid.New(), f.date, f.date, "14:30", "15:30"); err != nil {
+		t.Fatal(err)
+	}
+	entry := booking.WaitEntry{ID: uuid.New(), ProfessionalID: f.professional, ServiceID: f.service,
+		FirstName: "Cliente", LastName: "Teste", Phone: "+5511912345678", PreferredDate: f.date}
+	if err := calendar.AddWait(f.ctx, scope, entry, normalizer); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := calendar.WaitList(f.ctx, scope); err != nil || len(list) != 1 || list[0].ID != entry.ID {
+		t.Fatal(list, err)
+	}
+	useCase := booking.NewCreateAppointment(bookingpostgres.NewTransactor(f.pool, bindBookingQueries), normalizer, security.Codes{}, clock)
+	in := booking.CreateAppointmentInput{ShopSlug: f.slug, ServiceID: f.service, ProfessionalID: f.professional,
+		AdditionalServiceIDs: []uuid.UUID{f.longService}, OffGridReason: "Encaixe no balcão", WaitID: entry.ID,
+		StartsAt: f.start.Add(5*time.Hour + 5*time.Minute), IdempotencyKey: bookingKey(),
+		Customer: booking.CustomerInput{FirstName: entry.FirstName, LastName: entry.LastName, Phone: entry.Phone, PhoneCountry: "BR"}}
+	if _, err := useCase.ExecuteForStaff(f.ctx, in, owner, f.shop, uuid.Nil); !errors.Is(err, booking.ErrSlotUnavailable) {
+		t.Fatal("partial block must reject an authorized walk-in", err)
+	}
+	in.StartsAt, in.IdempotencyKey = f.start.Add(5*time.Minute), bookingKey()
+	if _, err := useCase.ExecuteForStaff(f.ctx, in, barber, f.shop, f.professional); !errors.Is(err, booking.ErrStaffBookingAccessDenied) {
+		t.Fatal("a barber cannot authorize a walk-in", err)
+	}
+	out, err := useCase.ExecuteForStaff(f.ctx, in, owner, f.shop, uuid.Nil)
+	if err != nil || out.Appointment.EndsAt.Sub(in.StartsAt) != 120*time.Minute || out.Appointment.Service.PriceCents != 13000 {
+		t.Fatal(out, err)
+	}
+	if list, err := calendar.WaitList(f.ctx, scope); err != nil || len(list) != 0 {
+		t.Fatal("reserved wait entry must leave the queue", list, err)
 	}
 }
 

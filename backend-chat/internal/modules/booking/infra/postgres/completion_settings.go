@@ -9,6 +9,7 @@ import (
 	"github.com/Felipe-candido/Barber-chat/internal/modules/booking/domain"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -44,9 +45,13 @@ func (s *CompletionSettingsStore) Find(ctx context.Context, id uuid.UUID) (app.C
 	if err != nil {
 		return app.CompletionSettings{}, err
 	}
-	return app.CompletionSettings{ShopID: r.ShopID, Mode: domain.CompletionMode(r.Mode), Version: r.Version, AutomaticSince: r.AutomaticSince.Time.UTC(), UpdatedAt: r.UpdatedAt.Time.UTC()}, nil
+	return app.CompletionSettings{ShopID: r.ShopID, Mode: domain.CompletionMode(r.Mode), Version: r.Version, AutomaticSince: r.AutomaticSince.Time.UTC(), UpdatedAt: r.UpdatedAt.Time.UTC(), CancellationHours: int(r.CancellationHours)}, nil
 }
-func (s *CompletionSettingsStore) Replace(ctx context.Context, id uuid.UUID, version int64, mode domain.CompletionMode) (bool, error) {
-	n, err := s.q.ReplaceShopAppointmentCompletion(ctx, db.ReplaceShopAppointmentCompletionParams{ShopID: id, ExpectedVersion: version, Mode: string(mode)})
+func (s *CompletionSettingsStore) Replace(ctx context.Context, id uuid.UUID, version int64, mode domain.CompletionMode, hours *int) (bool, error) {
+	var lead pgtype.Int4
+	if hours != nil {
+		lead = pgtype.Int4{Int32: int32(*hours), Valid: true}
+	}
+	n, err := s.q.ReplaceShopAppointmentCompletion(ctx, db.ReplaceShopAppointmentCompletionParams{ShopID: id, ExpectedVersion: version, Mode: string(mode), CancellationHours: lead})
 	return n == 1, err
 }

@@ -6,6 +6,20 @@ info:
 servers:
   - url: http://127.0.0.1:8080
 paths:
+  /api/v1/admin/shops/{slug}/appointments/{appointmentID}/checkout:
+    $ref: './counter-openapi.yaml#/paths/appointmentCheckout'
+  /api/v1/admin/shops/{slug}/wait-list:
+    $ref: './counter-openapi.yaml#/paths/waitList'
+  /api/v1/admin/shops/{slug}/wait-list/{waitID}:
+    $ref: './counter-openapi.yaml#/paths/waitEntry'
+  /api/v1/public/shops/{slug}/appointments/reschedule-options:
+    $ref: './counter-openapi.yaml#/paths/rescheduleOptions'
+  /api/v1/public/shops/{slug}/appointments/reschedule:
+    $ref: './counter-openapi.yaml#/paths/reschedule'
+  /api/v1/admin/shops/{slug}/products/import:
+    $ref: './counter-openapi.yaml#/paths/importProducts'
+  /api/v1/admin/shops/{slug}/notifications/dashboard:
+    $ref: './counter-openapi.yaml#/paths/notificationDashboard'
   /api/v1/admin/shops/{slug}/professionals/{professionalID}:
     $ref: './professional-edit-openapi.yaml#/paths/professional'
   /api/v1/admin/shops/{slug}/time-off:

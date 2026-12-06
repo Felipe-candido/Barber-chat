@@ -16,13 +16,19 @@ import (
 
 	db "github.com/Felipe-candido/Barber-chat/internal/database/sqlc"
 	"github.com/Felipe-candido/Barber-chat/internal/httpapi"
+	billingpg "github.com/Felipe-candido/Barber-chat/internal/modules/billing/infra/postgres"
 	booking "github.com/Felipe-candido/Barber-chat/internal/modules/booking/application"
 	"github.com/Felipe-candido/Barber-chat/internal/modules/booking/domain"
 	bookinghttp "github.com/Felipe-candido/Barber-chat/internal/modules/booking/infra/http"
 	bookingpg "github.com/Felipe-candido/Barber-chat/internal/modules/booking/infra/postgres"
 	"github.com/Felipe-candido/Barber-chat/internal/modules/booking/infra/security"
+	catalog "github.com/Felipe-candido/Barber-chat/internal/modules/catalog/application"
+	catalogpg "github.com/Felipe-candido/Barber-chat/internal/modules/catalog/infra/postgres"
 	identity "github.com/Felipe-candido/Barber-chat/internal/modules/identity/application"
 	identitypg "github.com/Felipe-candido/Barber-chat/internal/modules/identity/infra/postgres"
+	sales "github.com/Felipe-candido/Barber-chat/internal/modules/sales/application"
+	salesinfra "github.com/Felipe-candido/Barber-chat/internal/modules/sales/infra"
+	salespg "github.com/Felipe-candido/Barber-chat/internal/modules/sales/infra/postgres"
 	shopspg "github.com/Felipe-candido/Barber-chat/internal/modules/shops/infra/postgres"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -104,7 +110,13 @@ func TestAppointmentLifecycle(t *testing.T) {
 		return id, code
 	}
 	bind := func(q *db.Queries) booking.AppointmentLifecycleTx {
-		return booking.AppointmentLifecycleTx{Access: identitypg.NewRepository(q), Store: bookingpg.NewLifecycleStore(q)}
+		store := bookingpg.NewLifecycleStore(q)
+		productStock := catalogpg.NewSalesCatalog(q)
+		saleStore := salespg.NewStore(q)
+		products := salesinfra.NewAppointmentCheckout(sales.SalesTx{Access: identitypg.NewSalesGuard(q), Eligibility: billingpg.NewSalesEligibility(q),
+			Catalog: productStock, Appointments: bookingpg.NewSalesAppointments(q), Stock: productStock,
+			Sales: saleStore, Commands: saleStore, Reader: saleStore})
+		return booking.AppointmentLifecycleTx{Access: identitypg.NewRepository(q), Store: store, Checkout: store, Products: products}
 	}
 	tx := bookingpg.NewLifecycleTransactor(pool, bind)
 	manage := booking.NewManageAppointmentStatus(tx)
@@ -121,6 +133,54 @@ func TestAppointmentLifecycle(t *testing.T) {
 		}
 		return out
 	}
+
+	t.Run("checkout_before_reserved_end_records_split_payment_once_and_accepts_partial_refund", func(t *testing.T) {
+		id, _ := seed(freshProfessional(), now().Add(20*time.Minute))
+		productTx := catalogpg.NewProductTransactor(pool, func(q *db.Queries) catalog.ProductTx {
+			store := catalogpg.NewProductStore(q)
+			return catalog.ProductTx{Access: identitypg.NewProductGuard(q), Products: store, Reader: store, Stock: store, Commands: store}
+		})
+		product, err := catalog.NewProductCommands(productTx, time.Now).Create(ctx, catalog.CreateProductInput{Scope: catalog.ProductScope{ActorID: owner, ShopID: shop},
+			Name: "Pomada da comanda", PriceCents: 3000, InitialQuantity: 2, IdempotencyKey: key()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := manage.ReadCheckout(ctx, scope, id)
+		if err != nil || view.BalanceCents != 5000 {
+			t.Fatal(view, err)
+		}
+		command := booking.CheckoutInput{AppointmentVersion: view.AppointmentVersion, PriceVersion: view.PriceVersion,
+			Revision: view.Revision, Close: true, DiscountCents: 500, TipCents: 1000,
+			Products:  []booking.CheckoutProduct{{ID: product.Product.ID, Quantity: 1, PriceCents: 3000, Version: product.Product.Version}},
+			Transfers: []booking.CheckoutTransfer{{Method: "pix", Cents: 2000}, {Method: "cash", Cents: 1000}}}
+		invalid := command
+		invalid.Transfers = []booking.CheckoutTransfer{{Method: "pix", Cents: 9000}}
+		if _, err := manage.SaveCheckout(ctx, scope, id, invalid, key()); !errors.Is(err, booking.ErrInvalidCheckout) {
+			t.Fatal("overpayment should roll back appointment, sale and stock", err)
+		}
+		commandKey := key()
+		out, err := manage.SaveCheckout(ctx, scope, id, command, commandKey)
+		if err != nil || out.Status != domain.StatusCompleted || out.TotalCents != 8500 ||
+			out.BalanceCents != 5500 || out.Revision != 1 || len(out.Entries) != 1 ||
+			len(out.Sales) != 1 || len(out.Sales[0].Items) != 1 || out.Sales[0].Items[0].Name != "Pomada da comanda" {
+			t.Fatal(out, err)
+		}
+		replay, err := manage.SaveCheckout(ctx, scope, id, command, commandKey)
+		if err != nil || replay.ReceivedCents != 3000 || len(replay.Entries) != 1 {
+			t.Fatal(replay, err)
+		}
+		command = booking.CheckoutInput{AppointmentVersion: out.AppointmentVersion, PriceVersion: out.PriceVersion,
+			Revision: out.Revision, TipCents: out.TipCents, ProductsCents: out.ProductsCents,
+			Transfers: []booking.CheckoutTransfer{{Method: "cash", Cents: 500, Refund: true, Reason: "Estorno parcial"}}}
+		out, err = manage.SaveCheckout(ctx, scope, id, command, key())
+		if err != nil || out.ReceivedCents != 2500 || out.BalanceCents != 6000 || out.Revision != 2 {
+			t.Fatal(out, err)
+		}
+		var stock int
+		if err := pool.QueryRow(ctx, "SELECT quantity_on_hand FROM product_stock WHERE shop_id=$1 AND product_id=$2", shop, product.Product.ID).Scan(&stock); err != nil || stock != 1 {
+			t.Fatal(stock, err)
+		}
+	})
 
 	t.Run("automatic_completion_is_persisted_once_and_excludes_future_and_old_history", func(t *testing.T) {
 		past, _ := seed(freshProfessional(), now())

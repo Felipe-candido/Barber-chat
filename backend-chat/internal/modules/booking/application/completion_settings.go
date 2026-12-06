@@ -21,6 +21,7 @@ type CompletionSettings struct {
 	ShopID                    uuid.UUID
 	Mode                      domain.CompletionMode
 	Version                   int64
+	CancellationHours         int
 	AutomaticSince, UpdatedAt time.Time
 }
 type CompletionSettingsAccess interface {
@@ -28,7 +29,7 @@ type CompletionSettingsAccess interface {
 }
 type CompletionSettingsStore interface {
 	Find(context.Context, uuid.UUID) (CompletionSettings, error)
-	Replace(context.Context, uuid.UUID, int64, domain.CompletionMode) (bool, error)
+	Replace(context.Context, uuid.UUID, int64, domain.CompletionMode, *int) (bool, error)
 }
 type CompletionSettingsTx struct {
 	Access CompletionSettingsAccess
@@ -74,11 +75,14 @@ func (u *ManageCompletionSettings) Read(ctx context.Context, s CompletionSetting
 	return u.execute(ctx, s, nil)
 }
 func (u *ManageCompletionSettings) Save(ctx context.Context, s CompletionSettingsScope, mode domain.CompletionMode, version int64) (CompletionSettings, error) {
+	return u.SavePolicy(ctx, s, mode, version, nil)
+}
+func (u *ManageCompletionSettings) SavePolicy(ctx context.Context, s CompletionSettingsScope, mode domain.CompletionMode, version int64, hours *int) (CompletionSettings, error) {
 	return u.execute(ctx, s, func(ctx context.Context, store CompletionSettingsStore) error {
-		if !mode.Valid() || version < 1 || version >= 9007199254740991 {
+		if !mode.Valid() || version < 1 || version >= 9007199254740991 || (hours != nil && (*hours < 0 || *hours > 168)) {
 			return ErrInvalidCompletionSettings
 		}
-		changed, err := store.Replace(ctx, s.ShopID, version, mode)
+		changed, err := store.Replace(ctx, s.ShopID, version, mode, hours)
 		if err != nil {
 			return err
 		}

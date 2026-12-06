@@ -51,7 +51,7 @@ type bookingFixture struct {
 func bindBookingQueries(q *db.Queries) booking.BookingTx {
 	r := bookingpostgres.NewRepository(q)
 	return booking.BookingTx{StaffEligibility: billingpg.NewBookingEligibility(q, billingapp.ClockFunc(time.Now)), PublicAccess: shopsapp.NewCheckPublicBooking(shopspostgres.NewResolver(q), billingapp.NewGetShopEntitlements(billingpg.NewReader(q), billingapp.ClockFunc(time.Now))), Staff: identitypostgres.NewRepository(q), Shops: shopspostgres.NewResolver(q), Catalog: catalogpostgres.NewRepository(q), Schedule: r,
-		Customers: customerspostgres.NewBookingContacts(q), Appointments: r, Idempotency: r,
+		Customers: customerspostgres.NewBookingContacts(q), Appointments: r, Idempotency: r, Extras: r, Policy: r, PublicEditor: bookingpostgres.NewLifecycleStore(q),
 		Notifications: notificationsinfra.NewBookingPlanner(notificationsapp.NewPlanBookingNotifications(false, nil, nil, nil, nil))}
 }
 func newBookingFixture(t *testing.T) *bookingFixture {

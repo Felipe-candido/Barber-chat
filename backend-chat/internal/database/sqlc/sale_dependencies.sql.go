@@ -70,7 +70,7 @@ func (q *Queries) LockSaleAppointment(ctx context.Context, arg LockSaleAppointme
 }
 
 const lockSaleCatalogProducts = `-- name: LockSaleCatalogProducts :many
-SELECT id, shop_id, name, description, price_cents, currency, active, version, created_at, updated_at FROM public.products WHERE shop_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR SHARE
+SELECT id, shop_id, name, description, price_cents, currency, active, version, created_at, updated_at, sku, barcode, supplier, cost_cents FROM public.products WHERE shop_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR SHARE
 `
 
 type LockSaleCatalogProductsParams struct {
@@ -98,6 +98,10 @@ func (q *Queries) LockSaleCatalogProducts(ctx context.Context, arg LockSaleCatal
 			&i.Version,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Sku,
+			&i.Barcode,
+			&i.Supplier,
+			&i.CostCents,
 		); err != nil {
 			return nil, err
 		}

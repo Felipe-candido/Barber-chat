@@ -92,6 +92,10 @@ type BookingTx struct {
 	Appointments     AppointmentRepository
 	Idempotency      IdempotencyRepository
 	Notifications    BookingNotificationPlanner
+	Extras           BookingExtrasStore
+	Policy           BookingCancellationPolicy
+	PublicEditor     AppointmentScheduleStore
+	Reminders        AppointmentReminderRescheduler
 }
 
 // The callback runs exactly once. A nil result requires a successful commit;

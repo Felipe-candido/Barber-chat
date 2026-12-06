@@ -229,14 +229,11 @@ test("agenda and responsive screens display a real empty API result without mock
     "/b/barbearia-do-felipe",
   ]) {
     await page.goto(path);
-    const title =
-      path === "/admin"
-        ? "Escolha sua barbearia"
-        : path.endsWith("/servicos")
-          ? "Serviços"
-          : path.startsWith("/b/")
-            ? "Reserve seu horário"
-            : "Agenda";
+    const title = path.endsWith("/servicos")
+      ? "Serviços"
+      : path.startsWith("/b/")
+        ? "Reserve seu horário"
+        : "Agenda";
     await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

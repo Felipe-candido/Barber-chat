@@ -97,11 +97,13 @@ func (h *TimeOffHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		FromDate    string `json:"from_date"`
 		ThroughDate string `json:"through_date"`
+		Starts      string `json:"starts,omitempty"`
+		Ends        string `json:"ends,omitempty"`
 	}
 	if !decode(w, r, &input) {
 		return
 	}
-	out, err := h.manage.Save(ctx, scope, professional, id, input.FromDate, input.ThroughDate)
+	out, err := h.manage.SavePeriod(ctx, scope, professional, id, input.FromDate, input.ThroughDate, input.Starts, input.Ends)
 	if err != nil {
 		h.failure(w, err)
 		return

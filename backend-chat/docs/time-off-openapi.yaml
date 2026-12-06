@@ -47,7 +47,7 @@ paths:
       - {in: path, name: blockID, required: true, schema: {type: string, format: uuid}}
     put:
       operationId: saveTimeOff
-      summary: Block complete local days without changing weekly working hours
+      summary: Block complete local days or specific hours without changing weekly working hours
       description: Owner can choose an active professional; barber can choose only their own. Client generates a nonzero blockID once. Repeating identical PUT recovers the original block; reusing its ID with different dates returns 409. No automatic edits, cancellation, notification or commercial gate. Locks the same professional as booking before revalidating access. Existing non-cancelled appointments or overlapping blocks reject the whole operation. Date boundaries follow the shop timezone and include both dates; maximum 366 civil days, starting today or later and ending within two years. No query parameters. Body limit 8 KiB. No-store.
       security: [{bearerAuth: []}]
       requestBody:
@@ -61,6 +61,8 @@ paths:
               properties:
                 from_date: {type: string, format: date}
                 through_date: {type: string, format: date}
+                starts: {type: string, pattern: '^[0-9]{2}:[0-9]{2}$', description: Local start time for a same-day block}
+                ends: {type: string, pattern: '^[0-9]{2}:[0-9]{2}$', description: Local end time required when starts is specified}
       responses:
         '200':
           description: Saved or replayed block

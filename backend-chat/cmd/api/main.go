@@ -36,6 +36,7 @@ import (
 	reportinghttp "github.com/Felipe-candido/Barber-chat/internal/modules/reporting/infra/http"
 	reportingpg "github.com/Felipe-candido/Barber-chat/internal/modules/reporting/infra/postgres"
 	salesapp "github.com/Felipe-candido/Barber-chat/internal/modules/sales/application"
+	salesinfra "github.com/Felipe-candido/Barber-chat/internal/modules/sales/infra"
 	saleshttp "github.com/Felipe-candido/Barber-chat/internal/modules/sales/infra/http"
 	salespg "github.com/Felipe-candido/Barber-chat/internal/modules/sales/infra/postgres"
 	"github.com/Felipe-candido/Barber-chat/internal/platform/jobs"
@@ -107,11 +108,12 @@ func run(
 		return catalogapp.ProductTx{Access: identitypostgres.NewProductGuard(q), Products: store, Stock: store, Commands: store, Reader: store}
 	})
 	productHandler := cataloghttp.NewProductHandler(catalogapp.NewProductCommands(productTx, time.Now), catalogapp.NewProductQueries(productTx), cfg.OperationTimeout, logger)
-	salesTx := salespg.NewTransactor(pool, func(q *db.Queries) salesapp.SalesTx {
+	bindSales := func(q *db.Queries) salesapp.SalesTx {
 		store := salespg.NewStore(q)
 		catalog := catalogpostgres.NewSalesCatalog(q)
 		return salesapp.SalesTx{Access: identitypostgres.NewSalesGuard(q), Eligibility: billingpostgres.NewSalesEligibility(q), Catalog: catalog, Appointments: bookingpostgres.NewSalesAppointments(q), Stock: catalog, Sales: store, Commands: store, Cancellation: store, Returns: catalog, Reader: store, Calendar: shopspostgres.NewSalesCalendar(q)}
-	})
+	}
+	salesTx := salespg.NewTransactor(pool, bindSales)
 	salesHandler := saleshttp.NewHandler(salesapp.NewRegisterSale(salesTx, time.Now), salesapp.NewCancelSale(salesTx, time.Now), salesapp.NewSaleQueries(salesTx), cfg.OperationTimeout, logger)
 	reportingTx := reportingpg.NewTransactor(pool, func(q *db.Queries, at time.Time) reportingapp.ActivityReadTx {
 		reader := reportingpg.NewReader(q, at)
@@ -218,6 +220,10 @@ func run(
 	prepareNotifications := notificationsapp.NewPrepareBookingNotifications(payloadSealer)
 	bookingTransactions := bookingpostgres.NewTransactor(pool, func(q *db.Queries) bookingapp.BookingTx {
 		repository := bookingpostgres.NewRepository(q)
+		var reminders bookingapp.AppointmentReminderRescheduler
+		if cfg.NotificationPlanningEnabled {
+			reminders = notificationsinfra.NewRescheduleReminder(q, prepareNotifications, payloadOpener).WithChangeNotice()
+		}
 		return bookingapp.BookingTx{
 			Notifications: notificationsinfra.NewBookingPlanner(notificationsapp.NewPlanBookingNotifications(
 				cfg.NotificationPlanningEnabled, prepareNotifications, notificationspg.NewPlanningStore(q),
@@ -226,7 +232,8 @@ func run(
 			PublicAccess:     shopsapp.NewCheckPublicBooking(shopspostgres.NewResolver(q), billingapp.NewGetShopEntitlements(billingpostgres.NewReader(q), billingapp.ClockFunc(time.Now))),
 			Shops:            shopspostgres.NewResolver(q), Catalog: catalogpostgres.NewRepository(q),
 			Schedule: repository, Customers: customerspostgres.NewBookingContacts(q),
-			Appointments: repository, Idempotency: repository,
+			Appointments: repository, Idempotency: repository, Extras: repository,
+			Policy: repository, PublicEditor: bookingpostgres.NewLifecycleStore(q), Reminders: reminders,
 			Staff: identitypostgres.NewRepository(q),
 		}
 	})
@@ -242,7 +249,8 @@ func run(
 	// Register HTTP adapters and dependency probes.
 	agendaHandler := bookinghttp.NewAgendaHandler(bookingapp.NewListAgenda(shopResolver, bookingpostgres.NewRepository(queries), clock), cfg.OperationTimeout, logger)
 	timeOffTx := bookingpostgres.NewTimeOffTransactor(pool, func(q *db.Queries) bookingapp.TimeOffTx {
-		return bookingapp.TimeOffTx{Access: identitypostgres.NewRepository(q), Shops: shopspostgres.NewResolver(q), Store: bookingpostgres.NewRepository(q)}
+		r := bookingpostgres.NewRepository(q)
+		return bookingapp.TimeOffTx{Access: identitypostgres.NewRepository(q), Shops: shopspostgres.NewResolver(q), Store: r, WaitList: r, Catalog: catalogpostgres.NewRepository(q)}
 	})
 	timeOffHandler := bookinghttp.NewTimeOffHandler(bookingapp.NewManageTimeOff(timeOffTx, clock), cfg.OperationTimeout, logger)
 	lifecycleTx := bookingpostgres.NewLifecycleTransactor(pool, func(q *db.Queries) bookingapp.AppointmentLifecycleTx {
@@ -250,9 +258,10 @@ func run(
 		tx := bookingapp.AppointmentLifecycleTx{
 			Access: identitypostgres.NewRepository(q), Store: store, Edit: store,
 			Schedule: bookingpostgres.NewRepository(q), Catalog: catalogpostgres.NewRepository(q),
+			Checkout: store, Products: salesinfra.NewAppointmentCheckout(bindSales(q)),
 		}
 		if cfg.NotificationPlanningEnabled {
-			tx.Reminders = notificationsinfra.NewRescheduleReminder(q, prepareNotifications, payloadOpener)
+			tx.Reminders = notificationsinfra.NewRescheduleReminder(q, prepareNotifications, payloadOpener).WithChangeNotice()
 		}
 		return tx
 	})
@@ -290,7 +299,9 @@ func run(
 	messages := notificationsapp.NewManageBookingMessages(deliveryTx, deliver, cfg.NotificationDeliveryEnabled)
 	settings := notificationsapp.NewManageNotificationSettings(notificationspg.NewSettings(connectionRepository), cfg.NotificationDeliveryEnabled, cfg.NotificationAutomaticEnabled)
 	notificationHandler := notificationshttp.NewMessageHandler(settings, messages, shopspostgres.NewMessageShops(queries), cfg.NotificationDeliveryEnabled, cfg.OperationTimeout)
-	bookingHandler.WithBookingConfirmation(notificationsinfra.NewBookingConfirmation(messages))
+	bookingConfirmation := notificationsinfra.NewBookingConfirmation(messages)
+	bookingHandler.WithBookingConfirmation(bookingConfirmation)
+	appointmentEditHandler.WithBookingConfirmation(bookingConfirmation)
 	handler := httpapi.NewHandler(httpapi.HandlerConfig{
 		AppEnvironment:    cfg.AppEnvironment,
 		TrustedProxyCIDRs: cfg.TrustedProxyCIDRs,
@@ -304,6 +315,7 @@ func run(
 		Booking:                bookingHandler,
 		Agenda:                 agendaHandler,
 		TimeOff:                timeOffHandler,
+		WaitList:               timeOffHandler.WaitList(customersinfra.ContactNormalizer{}),
 		AppointmentLifecycle:   lifecycleHandler,
 		AppointmentEdit:        appointmentEditHandler,
 		CompletionSettings:     completionSettingsHandler,

@@ -2,19 +2,33 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 import { ArrowRight, LogOut, RefreshCw, Scissors } from "lucide-react";
 import { useAdminAccess } from "./admin-access-provider";
 import { adminShopPath } from "@/lib/api/config";
 import { errorMessage } from "@/lib/api/client";
 import { useFeedback } from "./feedback-provider";
 import { Brand, Button, EmptyState, PageHeader, buttonClasses } from "./ui";
+import { AccessPage } from "./ui/access-page";
 import styles from "./shop-selection-page.module.css";
 
 export function ShopSelectionPage() {
   const { state, refresh, logout } = useAdminAccess();
   const router = useRouter();
   const { notify } = useFeedback();
+  const onlyShop = state.status === "ready" && state.shops.length === 1 ? state.shops[0] : null;
+  const destination = onlyShop ? adminShopPath(onlyShop.slug) : null;
+  useEffect(() => {
+    if (destination) router.replace(destination);
+  }, [destination, router]);
+
   if (state.status !== "ready") return null;
+  if (onlyShop)
+    return (
+      <AccessPage title="Preparando seu painel">
+        <p role="status">Abrindo a agenda de {onlyShop.name}…</p>
+      </AccessPage>
+    );
   return (
     <main className={styles.page}>
       <header className={styles.header}>
@@ -66,17 +80,19 @@ export function ShopSelectionPage() {
           ))}
         </div>
       ) : (
-        <EmptyState
-          title="Sua barbearia ainda não aparece aqui"
-          text="Cadastre sua barbearia para começar. Se você faz parte de uma equipe, peça ao proprietário para liberar seu acesso e atualize a lista."
-        />
+        <>
+          <EmptyState
+            title="Sua barbearia ainda não aparece aqui"
+            text="Cadastre sua barbearia para começar. Se você faz parte de uma equipe, peça ao proprietário para liberar seu acesso e atualize a lista."
+          />
+          <Link href="/cadastro/barbearia" className={buttonClasses("quiet")}>
+            Cadastrar minha barbearia
+          </Link>
+        </>
       )}
       <p className={styles.note}>
         Somente as barbearias com acesso ativo para sua conta aparecem aqui.
       </p>
-      <Link href="/cadastro/barbearia" className={buttonClasses("quiet")}>
-        Cadastrar minha barbearia
-      </Link>
     </main>
   );
 }

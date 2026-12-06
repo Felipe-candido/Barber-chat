@@ -58,7 +58,7 @@ func (a Lifecycle) ChangeByStaff(actorID uuid.UUID, status Status, reason string
 	if a.Status == status {
 		return Lifecycle{}, ErrAppointmentAlreadyInStatus
 	}
-	if (status == StatusCompleted && now.Before(a.EndsAt)) || (status == StatusNoShow && now.Before(a.StartsAt)) {
+	if (status == StatusCompleted || status == StatusNoShow) && now.Before(a.StartsAt) {
 		return Lifecycle{}, ErrAppointmentTransitionTooEarly
 	}
 	a.Status = status

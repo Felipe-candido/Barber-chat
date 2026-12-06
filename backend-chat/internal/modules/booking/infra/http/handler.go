@@ -74,6 +74,8 @@ func (h *Handler) Register(router chi.Router, publicGates ...func(http.Handler) 
 		{"/professionals", http.MethodGet, h.listProfessionals}, {"/availability", http.MethodGet, h.listAvailability},
 		{"/appointments", http.MethodPost, h.createAppointment}, {"/appointments/lookup", http.MethodPost, h.lookupAppointment},
 		{"/appointments/cancel", http.MethodPost, h.cancelAppointment},
+		{"/appointments/reschedule-options", http.MethodPost, h.publicRescheduleOptions},
+		{"/appointments/reschedule", http.MethodPost, h.publicReschedule},
 	} {
 		router.Options(base+route.path, access.Preflight(route.method))
 		gates := []func(http.Handler) http.Handler{h.guard}
@@ -120,8 +122,10 @@ func receipt(a application.AppointmentReceipt) receiptResponse {
 }
 
 type detailsResponse struct {
-	Appointment receiptResponse `json:"appointment"`
-	CanCancel   bool            `json:"can_cancel"`
+	Appointment   receiptResponse `json:"appointment"`
+	CanCancel     bool            `json:"can_cancel"`
+	CanReschedule bool            `json:"can_reschedule"`
+	Version       int64           `json:"version"`
 }
 
 func (h *Handler) listProfessionals(w http.ResponseWriter, r *http.Request) {
@@ -177,6 +181,17 @@ func (h *Handler) availabilityWithScope(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	input := application.ListAvailabilityInput{ShopSlug: chi.URLParam(r, "slug"), ServiceID: serviceID, ProfessionalID: professionalID, LocalDate: r.URL.Query().Get("date")}
+	if staff != nil {
+		input.OffGrid = r.URL.Query().Get("off_grid") == "true"
+		for _, raw := range r.URL.Query()["additional_service_id"] {
+			id, err := uuid.Parse(raw)
+			if err != nil {
+				h.failure(w, application.ErrInvalidAvailability, "availability")
+				return
+			}
+			input.AdditionalServiceIDs = append(input.AdditionalServiceIDs, id)
+		}
+	}
 	var result application.AvailabilityOutput
 	if staff == nil {
 		result, err = h.availability.Execute(r.Context(), input)
@@ -202,10 +217,13 @@ func (h *Handler) availabilityWithScope(w http.ResponseWriter, r *http.Request, 
 }
 
 type createRequest struct {
-	WhatsAppNotifications bool      `json:"whatsapp_notifications"`
-	ServiceID             uuid.UUID `json:"service_id"`
-	ProfessionalID        uuid.UUID `json:"professional_id"`
-	StartsAt              time.Time `json:"starts_at"`
+	AdditionalServiceIDs  []uuid.UUID `json:"additional_service_ids,omitempty"`
+	WaitID                uuid.UUID   `json:"wait_id,omitempty"`
+	OffGridReason         string      `json:"off_grid_reason,omitempty"`
+	WhatsAppNotifications bool        `json:"whatsapp_notifications"`
+	ServiceID             uuid.UUID   `json:"service_id"`
+	ProfessionalID        uuid.UUID   `json:"professional_id"`
+	StartsAt              time.Time   `json:"starts_at"`
 	Customer              struct {
 		FirstName    string `json:"first_name"`
 		LastName     string `json:"last_name"`
@@ -219,7 +237,7 @@ func (h *Handler) createAppointment(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	if input == nil {
+	if input == nil || len(input.AdditionalServiceIDs) > 0 || input.OffGridReason != "" || input.WaitID != uuid.Nil {
 		response.Error(w, 400, "invalid_body", "JSON object required")
 		return
 	}
@@ -288,7 +306,56 @@ func (h *Handler) manageAppointment(w http.ResponseWriter, r *http.Request, canc
 		h.failure(w, err, "manage")
 		return
 	}
-	response.JSON(w, 200, detailsResponse{receipt(result.Appointment), result.CanCancel})
+	response.JSON(w, 200, publicDetails(result))
+}
+
+func publicDetails(result application.AppointmentDetails) detailsResponse {
+	return detailsResponse{receipt(result.Appointment), result.CanCancel, result.CanReschedule, result.Version}
+}
+func (h *Handler) publicRescheduleOptions(w http.ResponseWriter, r *http.Request) {
+	h.movePublic(w, r, false)
+}
+func (h *Handler) publicReschedule(w http.ResponseWriter, r *http.Request) {
+	h.movePublic(w, r, true)
+}
+func (h *Handler) movePublic(w http.ResponseWriter, r *http.Request, save bool) {
+	var in *struct {
+		Code     string    `json:"code"`
+		Date     string    `json:"date,omitempty"`
+		StartsAt time.Time `json:"starts_at,omitempty"`
+		Version  int64     `json:"version,omitempty"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in == nil || save == in.StartsAt.IsZero() {
+		h.failure(w, application.ErrInvalidAppointment, "public_schedule")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout)
+	defer cancel()
+	detail, options, err := h.manage.Reschedule(ctx, application.AppointmentCodeInput{ShopSlug: chi.URLParam(r, "slug"), Code: in.Code}, in.Date, in.StartsAt, in.Version)
+	if err != nil {
+		h.failure(w, err, "public_schedule")
+		return
+	}
+	if save {
+		_ = h.confirmationStatus(ctx, application.CreateAppointmentOutput{ShopID: detail.ShopID, Appointment: detail.Appointment, Replayed: detail.Replayed}, true)
+		response.JSON(w, 200, publicDetails(detail))
+		return
+	}
+	type slot struct {
+		Start time.Time `json:"starts_at"`
+		End   time.Time `json:"ends_at"`
+	}
+	slots := make([]slot, 0, len(options.Slots))
+	for _, s := range options.Slots {
+		slots = append(slots, slot{s.StartsAt, s.EndsAt})
+	}
+	response.JSON(w, 200, struct {
+		Timezone string `json:"shop_timezone"`
+		Slots    []slot `json:"slots"`
+	}{options.ShopTimezone, slots})
 }
 
 func decode(w http.ResponseWriter, r *http.Request, target any) bool {
@@ -320,7 +387,7 @@ func (h *Handler) failure(w http.ResponseWriter, err error, operation string) {
 	status, code, message := 500, "internal_error", "could not complete booking operation"
 	switch {
 	case errors.Is(err, application.ErrStaffBookingAccessDenied):
-		response.Error(w, 403, "access_denied", "staff booking access is required")
+		status, code, message = 403, "access_denied", "staff booking access is required"
 	case errors.Is(err, application.ErrShopNotFound):
 		status, code, message = 404, "shop_not_found", "active shop not found"
 	case errors.Is(err, application.ErrBookingOptionNotFound):
@@ -337,6 +404,8 @@ func (h *Handler) failure(w http.ResponseWriter, err error, operation string) {
 		status, code, message = 409, "slot_unavailable", "slot is no longer available"
 	case errors.Is(err, domain.ErrAppointmentVersionConflict):
 		status, code, message = 409, "appointment_version_changed", "check the appointment before trying again"
+	case errors.Is(err, application.ErrWaitListChanged):
+		status, code, message = 409, "wait_list_changed", "reload the wait list"
 	case errors.Is(err, application.ErrIdempotencyConflict):
 		status, code, message = 409, "idempotency_conflict", "request key already used with different data"
 	case errors.Is(err, application.ErrIdempotencyExpired):

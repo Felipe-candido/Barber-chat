@@ -70,8 +70,17 @@ test("mobile navigation contains keyboard focus, closes with Escape and restores
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 900 });
+  await page.route("http://127.0.0.1:8080/**", (route) => route.abort());
   await mockPanel(page);
   await page.goto(panel);
+  const quickNav = page.getByRole("navigation", { name: "Navegação rápida" });
+  await expect(quickNav.getByRole("link")).toHaveText([
+    "Agenda",
+    "Serviços",
+    "Produtos",
+    "Relatórios",
+  ]);
+  await expect(page.getByRole("link", { name: "Vendas", exact: true })).toHaveCount(0);
   // The open modal makes the underlying trigger inert; its DOM attributes still update.
   const trigger = page.locator('nav[aria-label="Navegação rápida"] button');
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
@@ -108,9 +117,13 @@ test("mobile navigation contains keyboard focus, closes with Escape and restores
   await expect(drawer).not.toBeVisible();
   await expect(trigger).toBeFocused();
   await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
+  const reportsLink = quickNav.getByRole("link", { name: "Relatórios", exact: true });
+  await reportsLink.click();
+  await expect(page).toHaveURL(panel + "/relatorios");
+  await expect(reportsLink).toHaveAttribute("aria-current", "page");
   await trigger.click();
-  await drawer.getByRole("link", { name: "Serviços", exact: true }).click();
-  await expect(page).toHaveURL(panel + "/servicos");
+  await drawer.getByRole("link", { name: "Vendas", exact: true }).click();
+  await expect(page).toHaveURL(panel + "/vendas");
   await expect(drawer).not.toBeVisible();
   await trigger.click();
   await drawer.getByRole("link", { name: "Gerenciar link de agendamento" }).click();

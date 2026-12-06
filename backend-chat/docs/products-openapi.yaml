@@ -157,10 +157,12 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [operation, quantity_delta, reason]
+              required: [operation, reason]
               properties:
-                operation: {type: string, enum: [receipt, adjustment]}
-                quantity_delta: {type: integer, minimum: -2147483647, maximum: 2147483647, not: {const: 0}}
+                operation: {type: string, enum: [receipt, adjustment, count, loss, internal_use]}
+                quantity_delta: {type: integer, minimum: -2147483647, maximum: 2147483647, description: Required except for count}
+                counted_quantity: {type: integer, minimum: 0, maximum: 2147483647, description: Required for count}
+                expected_stock_version: {type: integer, minimum: 0, description: Current stock version required for count}
                 reason: {type: string, minLength: 1, maxLength: 500}
       responses:
         '201': {$ref: '#/components/responses/Mutation'}

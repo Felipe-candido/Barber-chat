@@ -45,6 +45,10 @@ func (uc *CreateAppointment) ExecuteForStaff(ctx context.Context, input CreateAp
 func (uc *CreateAppointment) execute(ctx context.Context, input CreateAppointmentInput, staff *StaffBookingScope) (CreateAppointmentOutput, error) {
 	input.ShopSlug = strings.TrimSpace(input.ShopSlug)
 	input.StartsAt = input.StartsAt.UTC()
+	input.OffGridReason = strings.TrimSpace(input.OffGridReason)
+	if (staff == nil && (len(input.AdditionalServiceIDs) != 0 || input.OffGridReason != "" || input.WaitID != uuid.Nil)) || len(input.AdditionalServiceIDs) > 7 || !validateWalkInReason(input.OffGridReason) {
+		return CreateAppointmentOutput{}, ErrInvalidAppointment
+	}
 	key, err := hex.DecodeString(input.IdempotencyKey)
 	if err != nil || len(key) != 32 || input.IdempotencyKey != strings.ToLower(input.IdempotencyKey) ||
 		input.ShopSlug == "" || input.ServiceID == uuid.Nil || input.ProfessionalID == uuid.Nil ||
@@ -66,9 +70,16 @@ func (uc *CreateAppointment) execute(ctx context.Context, input CreateAppointmen
 		StartsAt              time.Time
 		Customer              CustomerInput
 		IdempotencyKey        string
-		WhatsAppNotifications bool `json:",omitempty"`
+		WhatsAppNotifications bool        `json:",omitempty"`
+		AdditionalServiceIDs  []uuid.UUID `json:",omitempty"`
+		OffGridReason         string      `json:",omitempty"`
+		WaitID                *uuid.UUID  `json:",omitempty"`
 	}{ShopSlug: input.ShopSlug, ServiceID: input.ServiceID, ProfessionalID: input.ProfessionalID,
-		StartsAt: input.StartsAt, Customer: input.Customer, WhatsAppNotifications: input.WhatsAppNotifications}
+		StartsAt: input.StartsAt, Customer: input.Customer, WhatsAppNotifications: input.WhatsAppNotifications,
+		AdditionalServiceIDs: input.AdditionalServiceIDs, OffGridReason: input.OffGridReason}
+	if input.WaitID != uuid.Nil {
+		canonical.WaitID = &input.WaitID
+	}
 	encoded, err := json.Marshal(canonical)
 	if err != nil {
 		return CreateAppointmentOutput{}, err
@@ -140,7 +151,12 @@ func (uc *CreateAppointment) execute(ctx context.Context, input CreateAppointmen
 				return err
 			}
 		}
-		selection, err := findSelection(ctx, tx.Catalog, shop.ShopID, input.ServiceID, input.ProfessionalID)
+		if input.OffGridReason != "" {
+			if err := receiveWalkIn(ctx, tx, staff); err != nil {
+				return err
+			}
+		}
+		selection, items, err := selectBookingServices(ctx, tx.Catalog, shop.ShopID, input.ProfessionalID, input.ServiceID, input.AdditionalServiceIDs)
 		if err != nil {
 			return err
 		}
@@ -157,7 +173,7 @@ func (uc *CreateAppointment) execute(ctx context.Context, input CreateAppointmen
 		if !found {
 			return ErrSlotUnavailable
 		}
-		slots, err := calendar.AvailableSlots(date, shop.Timezone, selection.Service.DurationMinutes, now)
+		slots, err := bookingSlots(calendar, date, shop.Timezone, selection.Service.DurationMinutes, now, input.OffGridReason != "")
 		if err != nil {
 			return fmt.Errorf("calculate booking interval: %w", err)
 		}
@@ -205,6 +221,22 @@ func (uc *CreateAppointment) execute(ctx context.Context, input CreateAppointmen
 		actorID := uuid.Nil
 		if staff != nil {
 			actorID = staff.UserID
+		}
+		if len(items) > 0 || input.OffGridReason != "" {
+			if tx.Extras == nil {
+				return ErrInconsistentBookingData
+			}
+			if err := tx.Extras.SaveBookingExtras(ctx, appointment, items, actorID, input.OffGridReason); err != nil {
+				return err
+			}
+		}
+		if input.WaitID != uuid.Nil {
+			if tx.Extras == nil {
+				return ErrInconsistentBookingData
+			}
+			if err := tx.Extras.FulfillWait(ctx, appointment, input.WaitID, input.Customer.Phone); err != nil {
+				return err
+			}
 		}
 		if err := tx.Notifications.Plan(ctx, BookingNotificationInput{
 			Appointment: appointment, ShopName: shop.Name, ShopSlug: shop.Slug, Customer: input.Customer, Code: code,

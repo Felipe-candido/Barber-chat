@@ -25,6 +25,15 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18);
 -- name: FindAppointmentByCode :one
 SELECT * FROM appointments WHERE shop_id = $1 AND code_hash = $2;
 
+-- name: InsertBookingServiceItem :exec
+INSERT INTO public.booking_service_items
+    (shop_id,appointment_id,position,service_id,service_name,duration_minutes,price_cents)
+VALUES ($1,$2,$3,$4,$5,$6,$7);
+
+-- name: InsertWalkInAuthorization :exec
+INSERT INTO public.booking_walk_ins (shop_id,appointment_id,authorized_by,reason)
+VALUES ($1,$2,$3,$4);
+
 -- name: CancelAppointment :execrows
 UPDATE appointments SET status = 'cancelled', version = $3, updated_at = $4,
     status_source='public',status_reason='Cancelled by booking code',status_actor_id=NULL

@@ -529,10 +529,75 @@ test("early completion is rejected without pretending service was performed", as
   await dialog.getByLabel("Nova situação").selectOption("completed");
   await dialog.getByLabel("Motivo da alteração").fill("Conferência");
   await dialog.getByRole("button", { name: "Salvar situação" }).click();
-  await expect(dialog.getByText(/Ausência só pode ser registrada após o início/)).toBeVisible();
+  await expect(dialog.getByText(/Aguarde o horário de início/)).toBeVisible();
   await expect(dialog.getByLabel("Motivo da alteração")).toHaveValue("Conferência");
   expect(app.writes).toHaveLength(1);
   await expect(dialog).toContainText("Agendado");
+});
+
+test("checkout records a split payment and keeps the updated balance on screen", async ({
+  page,
+}) => {
+  await setup(page);
+  const checkout = {
+    appointment_version: 2,
+    price_version: 0,
+    revision: 0,
+    status: "completed",
+    service: "Corte",
+    original_cents: 5000,
+    service_cents: 5000,
+    products_cents: 0,
+    tip_cents: 0,
+    received_cents: 0,
+    total_cents: 5000,
+    balance_cents: 5000,
+    sales: [],
+    entries: [],
+  };
+  const writes: unknown[] = [];
+  await page.route(base + "/appointments/" + id + "/checkout", (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: checkout });
+    const body = route.request().postDataJSON();
+    writes.push(body);
+    return route.fulfill({
+      json: {
+        ...checkout,
+        price_version: 1,
+        revision: 1,
+        service_cents: 4500,
+        tip_cents: 500,
+        received_cents: 3000,
+        balance_cents: 2000,
+        entries: [{ revision: 1, transfers: body.transfers, created_at: "2026-10-03T13:05:00Z" }],
+      },
+    });
+  });
+  const dialog = await open(page);
+  await dialog.getByRole("button", { name: "Abrir comanda" }).click();
+  await dialog.getByLabel("Desconto adicional (R$)").fill("5,00");
+  await dialog.getByLabel("Gorjeta (R$)").fill("5,00");
+  const addPayment = dialog.getByRole("button", { name: "Adicionar forma de pagamento" });
+  await addPayment.click();
+  await dialog.getByLabel("Valor 1 (R$)").fill("20,00");
+  await addPayment.click();
+  await dialog.getByLabel("Forma 2").selectOption("cash");
+  await dialog.getByLabel("Valor 2 (R$)").fill("10,00");
+  await dialog.getByRole("button", { name: "Salvar comanda" }).click();
+  await expect(dialog.getByText("Comanda atualizada.")).toBeVisible();
+  await expect(
+    dialog.locator("dt", { hasText: "Saldo pendente" }).locator("xpath=following-sibling::dd[1]"),
+  ).toContainText("20,00");
+  expect(writes).toEqual([
+    expect.objectContaining({
+      discount_cents: 500,
+      tip_cents: 500,
+      transfers: [
+        { method: "pix", cents: 2000 },
+        { method: "cash", cents: 1000 },
+      ],
+    }),
+  ]);
 });
 
 test("pending status mutation resists Escape and focus refresh, with mobile keyboard layout", async ({

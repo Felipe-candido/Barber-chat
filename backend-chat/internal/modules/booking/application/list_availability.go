@@ -30,6 +30,9 @@ func (uc *ListAvailability) ExecuteForStaff(ctx context.Context, input ListAvail
 
 func (uc *ListAvailability) execute(ctx context.Context, input ListAvailabilityInput, staff *StaffBookingScope) (AvailabilityOutput, error) {
 	input.ShopSlug = strings.TrimSpace(input.ShopSlug)
+	if staff == nil && (input.OffGrid || len(input.AdditionalServiceIDs) != 0) || len(input.AdditionalServiceIDs) > 7 {
+		return AvailabilityOutput{}, ErrInvalidAvailability
+	}
 	if input.ShopSlug == "" || input.ServiceID == uuid.Nil || input.ProfessionalID == uuid.Nil {
 		return AvailabilityOutput{}, ErrInvalidAvailability
 	}
@@ -55,7 +58,12 @@ func (uc *ListAvailability) execute(ctx context.Context, input ListAvailabilityI
 				return err
 			}
 		}
-		selection, err := findSelection(ctx, tx.Catalog, shop.ShopID, input.ServiceID, input.ProfessionalID)
+		if input.OffGrid {
+			if err := receiveWalkIn(ctx, tx, staff); err != nil {
+				return err
+			}
+		}
+		selection, _, err := selectBookingServices(ctx, tx.Catalog, shop.ShopID, input.ProfessionalID, input.ServiceID, input.AdditionalServiceIDs)
 		if err != nil {
 			return err
 		}
@@ -67,7 +75,7 @@ func (uc *ListAvailability) execute(ctx context.Context, input ListAvailabilityI
 		if !found {
 			return nil
 		}
-		slots, err := calendar.AvailableSlots(input.LocalDate, shop.Timezone, selection.Service.DurationMinutes, uc.clock.Now())
+		slots, err := bookingSlots(calendar, input.LocalDate, shop.Timezone, selection.Service.DurationMinutes, uc.clock.Now(), input.OffGrid)
 		if err != nil {
 			return err
 		}

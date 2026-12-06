@@ -28,17 +28,30 @@ func (m BookingMessage) LogValue() slog.Value { return slog.StringValue(m.String
 // timezone and integer cents. Never use the server's timezone, current catalog
 // prices or relative words such as "tomorrow" for a configurable reminder.
 func RenderBookingMessage(version int, kind string, s BookingSnapshot) (BookingMessage, error) {
-	if version != BookingMessageTemplateVersion || !s.Valid() {
+	if version != BookingMessageTemplateVersion || !s.Valid() || (s.Templates != nil && !s.Templates.Valid()) {
 		return BookingMessage{}, ErrInvalidBookingMessage
 	}
-	var title, greeting string
+	var title, greeting, customGreeting, closing string
 	switch kind {
 	case "booking_confirmation":
 		title, greeting = "Agendamento confirmado", "Seu horário está confirmado."
+		if s.Templates != nil {
+			customGreeting, closing = s.Templates.ConfirmationGreeting, s.Templates.ConfirmationClosing
+		}
+		if s.Rescheduled {
+			title, greeting = "Agendamento remarcado", "O horário do seu agendamento mudou."
+			customGreeting = ""
+		}
 	case "booking_reminder":
 		title, greeting = "Lembrete do seu agendamento", "Passando para lembrar do seu horário."
+		if s.Templates != nil {
+			customGreeting, closing = s.Templates.ReminderGreeting, s.Templates.ReminderClosing
+		}
 	default:
 		return BookingMessage{}, ErrInvalidBookingMessage
+	}
+	if line := messageLine(customGreeting); line != "" {
+		greeting = line
 	}
 	location, err := time.LoadLocation(s.ShopTimezone)
 	if err != nil {
@@ -65,6 +78,9 @@ func RenderBookingMessage(version int, kind string, s BookingSnapshot) (BookingM
 	weekdays := [...]string{"domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"}
 	text := fmt.Sprintf("*%s*\n\nOlá, %s! %s\n\nBarbearia: %s\nServiço: %s\nProfissional: %s\nData: %s (%s)\nHorário: %s\nValor: %s %d,%02d\nEndereço: %s\n\nCódigo do agendamento: %s\n\nGuarde este código para consultar ou cancelar na página de agendamento da barbearia. Não compartilhe o código com outras pessoas.",
 		title, values[0], greeting, values[1], values[3], values[4], local.Format("02/01/2006"), weekdays[local.Weekday()], local.Format("15:04"), currency, s.PriceCents/100, s.PriceCents%100, values[2], s.AppointmentCode)
+	if line := messageLine(closing); line != "" {
+		text += "\n\n" + line
+	}
 	if len(text) > MaxBookingMessageBytes {
 		return BookingMessage{}, ErrInvalidBookingMessage
 	}

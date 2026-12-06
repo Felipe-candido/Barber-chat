@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -25,7 +26,11 @@ func (s *PlanningStore) Policy(ctx context.Context, shopID uuid.UUID) (domain.Po
 	if err != nil {
 		return domain.Policy{}, err
 	}
-	return domain.Policy{Enabled: row.Enabled, DeliveryMode: row.DeliveryMode, ReminderLeadMinutes: int(row.ReminderLeadMinutes), Version: row.Version}, nil
+	policy := domain.Policy{Enabled: row.Enabled, DeliveryMode: row.DeliveryMode, ReminderLeadMinutes: int(row.ReminderLeadMinutes), Version: row.Version}
+	if err := json.Unmarshal(row.MessageTemplates, &policy.Templates); err != nil {
+		return domain.Policy{}, err
+	}
+	return policy, nil
 }
 
 func (s *PlanningStore) Save(ctx context.Context, input app.PrepareBookingNotificationsInput, prepared app.PreparedBookingNotifications) error {
@@ -44,7 +49,7 @@ func (s *PlanningStore) save(ctx context.Context, input app.PrepareBookingNotifi
 	}
 	if prepared.Schedule.SkipReason == "" {
 		if !prepared.Scope.Valid() || prepared.Scope.ShopID != input.ShopID || prepared.Scope.AppointmentID != input.AppointmentID ||
-			prepared.Scope.ScheduleGeneration != input.ScheduleGeneration || !prepared.Scope.ExpiresAt.Equal(prepared.Schedule.RetainUntil()) ||
+			prepared.Scope.ScheduleGeneration != input.ScheduleGeneration || !prepared.Scope.ExpiresAt.Equal(input.RetainUntil(prepared.Schedule)) ||
 			!prepared.Schedule.Confirmation.Valid() || prepared.Payload.Version != 1 || prepared.Payload.KeyID == "" || len(prepared.Payload.Ciphertext) == 0 {
 			return app.ErrInvalidPreparation
 		}

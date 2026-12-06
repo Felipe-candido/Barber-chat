@@ -106,6 +106,7 @@ func (n *notificationFixture) configure(enabled, fail bool, clock booking.Clock)
 		}
 		b.Notifications = notificationsinfra.NewBookingPlanner(notifications.NewPlanBookingNotifications(enabled,
 			notifications.NewPrepareBookingNotifications(n.cipher), store, customerspg.NewBookingPermissions(q), shopspg.NewMessageShops(q)))
+		b.Reminders = notificationsinfra.NewRescheduleReminder(q, notifications.NewPrepareBookingNotifications(n.cipher), n.cipher).WithChangeNotice()
 		return b
 	})
 	n.create = booking.NewCreateAppointment(n.tx, customers.ContactNormalizer{}, bookingsecurity.Codes{}, clock)
@@ -122,6 +123,36 @@ func (n *notificationFixture) reserve(t *testing.T, permission bool, key string)
 }
 
 func TestNotificationPlanning(t *testing.T) {
+	t.Run("reschedule invalidates old intents and snapshots current custom text", func(t *testing.T) {
+		n := newNotificationFixture(t)
+		booked := n.reserve(t, true, bookingKey())
+		n.exec(t, `UPDATE shop_notification_settings SET message_templates='{"confirmation_closing":"Até logo!","reminder_greeting":"Estamos esperando você."}' WHERE shop_id=$1`, n.shop)
+		start := booked.Appointment.StartsAt.Add(time.Hour)
+		move := n.request("POST", "/appointments/reschedule", map[string]any{"code": booked.Code, "starts_at": start, "version": 1}, "")
+		bookingResult(t, move, 200)
+		var current, invalidated int
+		err := n.pool.QueryRow(n.ctx, `SELECT count(*) FILTER (WHERE schedule_generation=2 AND state='pending'),
+			count(*) FILTER (WHERE schedule_generation=1 AND state='invalidated') FROM notification_jobs WHERE shop_id=$1`, n.shop).Scan(&current, &invalidated)
+		if err != nil || current != 2 || invalidated != 2 {
+			t.Fatal(current, invalidated, err)
+		}
+		scope := notifications.PayloadScope{ShopID: n.shop, AppointmentID: booked.Appointment.ID, ScheduleGeneration: 2}
+		var payload notifications.ProtectedPayload
+		err = n.pool.QueryRow(n.ctx, `SELECT payload_expires_at,payload_version,payload_key_id,encrypted_payload
+			FROM appointment_notification_plans WHERE shop_id=$1 AND schedule_generation=2`, n.shop).
+			Scan(&scope.ExpiresAt, &payload.Version, &payload.KeyID, &payload.Ciphertext)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := n.cipher.Open(n.ctx, time.Now(), scope, payload)
+		if err != nil || !snapshot.StartsAt.Equal(start) || !scope.ExpiresAt.Equal(start) {
+			t.Fatal("incorrect reschedule snapshot", err)
+		}
+		message, err := notifications.RenderBookingMessage(notifications.BookingMessageTemplateVersion, "booking_confirmation", snapshot)
+		if err != nil || !strings.Contains(message.Text, "Agendamento remarcado") || !strings.Contains(message.Text, "Até logo!") {
+			t.Fatal("missing reschedule text", err)
+		}
+	})
 	t.Run("atomic encrypted plan replay and permission fingerprint", func(t *testing.T) {
 		n := newNotificationFixture(t)
 		key := bookingKey()

@@ -95,6 +95,40 @@ func TestProductsAndStock(t *testing.T) {
 			t.Fatal("balance/ledger mismatch", quantity, sum, want, err)
 		}
 	}
+	t.Run("inventory import and count preserve stock and reject duplicate codes atomically", func(t *testing.T) {
+		rows := []app.CreateProductInput{
+			{Name: "Tônico", PriceCents: 4000, InitialQuantity: 4, MinimumQuantity: 2, Inventory: domain.ProductInventory{SKU: "TON-01", Barcode: "1234567890123", Supplier: "Distribuidora", CostCents: 1600}},
+			{Name: "Sabonete de inventário", PriceCents: 2900, InitialQuantity: 1, Inventory: domain.ProductInventory{SKU: "SAB-01"}},
+		}
+		importKey := key()
+		created, err := commands.Import(ctx, scope, importKey, rows)
+		if err != nil || len(created) != 2 {
+			t.Fatal(created, err)
+		}
+		replay, err := commands.Import(ctx, scope, importKey, rows)
+		if err != nil || !replay[0].Replayed || replay[0].Product.ID != created[0].Product.ID {
+			t.Fatal(replay, err)
+		}
+		product := created[0].Product
+		if product.Inventory.CostCents != 1600 || product.Inventory.Supplier != "Distribuidora" {
+			t.Fatal("inventory facts were not stored", product)
+		}
+		count, err := commands.RecordStock(ctx, app.RecordStockInput{Scope: scope, ProductID: product.ID,
+			Operation: app.StockCount, CountedQuantity: 2, ExpectedStockVersion: product.StockVersion, Reason: "Contagem no balcão", IdempotencyKey: key()})
+		if err != nil || count.Product.QuantityOnHand != 2 {
+			t.Fatal(count, err)
+		}
+		assertBalance(product.ID, 2)
+		rows[0].Inventory.SKU, rows[0].Inventory.Barcode = "PENDING", "3333333333333"
+		rows[1].Inventory.SKU = "ton-01"
+		if _, err := commands.Import(ctx, scope, key(), rows); !errors.Is(err, app.ErrProductCodeInUse) {
+			t.Fatal("duplicate SKU must reject the whole batch", err)
+		}
+		var persisted int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM products WHERE shop_id=$1 AND sku='PENDING'", shop).Scan(&persisted); err != nil || persisted != 0 {
+			t.Fatal(persisted, err)
+		}
+	})
 	t.Run("create replay receipt and adjustment commit exactly once", func(t *testing.T) {
 		input := app.CreateProductInput{Scope: scope, Name: "  Shampoo  ", Description: "  Neutral  ", PriceCents: 4000, InitialQuantity: 2, MinimumQuantity: 1, IdempotencyKey: key()}
 		first, err := commands.Create(ctx, input)

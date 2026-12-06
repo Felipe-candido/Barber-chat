@@ -16,6 +16,7 @@ import {
 import { ApiError, errorMessage } from "@/lib/api/client";
 import type { Service } from "@/lib/api/services";
 import { getNotificationOptions } from "@/lib/api/notifications";
+import type { WaitEntry } from "../agenda/wait-list";
 
 export type StaffBookingContext = {
   professionalID: string | null;
@@ -23,6 +24,8 @@ export type StaffBookingContext = {
   userID: string;
   role: "owner" | "barber";
   onCreated: () => void;
+  additionalServiceIDs?: readonly string[];
+  waiting?: WaitEntry | null;
 };
 
 export function useBookingFlow({
@@ -41,10 +44,13 @@ export function useBookingFlow({
   const [date, setDate] = useState("");
   const [availability, setAvailability] = useState<Availability | null>(null);
   const [slot, setSlot] = useState<Slot | null>(null);
+  const [offGrid, setOffGrid] = useState(false);
+  const [offGridReason, setOffGridReason] = useState("");
+  const additionalServiceIDs = staff?.additionalServiceIDs;
   const [customer, setCustomer] = useState({
-    first_name: "",
-    last_name: "",
-    phone: "",
+    first_name: staff?.waiting?.first_name ?? "",
+    last_name: staff?.waiting?.last_name ?? "",
+    phone: staff?.waiting?.phone ?? "",
     phone_country: "BR",
   });
   const [whatsappAvailable, setWhatsappAvailable] = useState(false);
@@ -92,20 +98,32 @@ export function useBookingFlow({
     void listProfessionals(slug, service.id, controller.signal, staff?.userID)
       .then((data) => {
         if (!controller.signal.aborted) {
-          const allowed = staff?.professionalID;
+          const allowed = staff?.professionalID || staff?.waiting?.professional_id;
           const eligible = allowed
             ? data.professionals.filter((p) => p.id === allowed)
             : data.professionals;
           setProfessionals({ ...data, professionals: eligible });
           if (allowed) setProfessionalId(eligible.length ? allowed : "");
-          setDate(data.today);
+          const preferred = staff?.waiting?.preferred_date;
+          setDate(
+            preferred && preferred >= data.today && preferred <= data.last_booking_date
+              ? preferred
+              : data.today,
+          );
         }
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setProfessionalsError(errorMessage(error));
       });
     return () => controller.abort();
-  }, [slug, service.id, professionalsVersion, staff?.professionalID, staff?.userID]);
+  }, [
+    slug,
+    service.id,
+    professionalsVersion,
+    staff?.professionalID,
+    staff?.userID,
+    staff?.waiting,
+  ]);
 
   useEffect(() => {
     setSlot(null);
@@ -113,7 +131,15 @@ export function useBookingFlow({
     setAvailabilityError("");
     if (!professionalId || !date || !professionals) return;
     const controller = new AbortController();
-    void listAvailability(slug, service.id, professionalId, date, controller.signal, staff?.userID)
+    void listAvailability(
+      slug,
+      service.id,
+      professionalId,
+      date,
+      controller.signal,
+      staff?.userID,
+      { serviceIDs: additionalServiceIDs, offGrid },
+    )
       .then((data) => {
         if (!controller.signal.aborted) setAvailability(data);
       })
@@ -121,7 +147,17 @@ export function useBookingFlow({
         if (!controller.signal.aborted) setAvailabilityError(errorMessage(error));
       });
     return () => controller.abort();
-  }, [slug, service.id, professionalId, date, professionals, availabilityVersion, staff?.userID]);
+  }, [
+    slug,
+    service.id,
+    professionalId,
+    date,
+    professionals,
+    availabilityVersion,
+    staff?.userID,
+    additionalServiceIDs,
+    offGrid,
+  ]);
 
   useEffect(() => {
     onLockedChange(locked);
@@ -163,6 +199,7 @@ export function useBookingFlow({
         date,
         undefined,
         staff.userID,
+        { serviceIDs: additionalServiceIDs, offGrid },
       );
       if (!alive.current) return;
       setAvailability(current);
@@ -193,6 +230,11 @@ export function useBookingFlow({
   async function confirm() {
     if (submitting.current || billingBusy || subscriptionRequired || !slot || !professionalId)
       return;
+    if (offGrid && !offGridReason.trim()) {
+      setError("Informe o motivo do encaixe.");
+      setStep("schedule");
+      return;
+    }
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -203,6 +245,11 @@ export function useBookingFlow({
           key: newBookingKey(),
           input: {
             service_id: service.id,
+            ...(additionalServiceIDs?.length
+              ? { additional_service_ids: [...additionalServiceIDs] }
+              : {}),
+            ...(offGrid ? { off_grid_reason: offGridReason.trim() } : {}),
+            ...(staff?.waiting ? { wait_id: staff.waiting.id } : {}),
             professional_id: professionalId,
             starts_at: slot.starts_at,
             ...(whatsappAvailable && whatsappNotifications ? { whatsapp_notifications: true } : {}),
@@ -262,6 +309,11 @@ export function useBookingFlow({
     whatsappNotifications,
     setWhatsappNotifications,
     staffBooking: !!staff,
+    canAuthorizeWalkIn: staff?.role === "owner",
+    offGrid,
+    setOffGrid,
+    offGridReason,
+    setOffGridReason,
     setCustomer,
     step,
     setStep,

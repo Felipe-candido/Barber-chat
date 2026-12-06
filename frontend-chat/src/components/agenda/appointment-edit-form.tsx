@@ -36,7 +36,7 @@ export function AppointmentEditForm({
   const zone = appointment.shop_timezone;
   const scope = useCommerceScope();
   const catalog = useServices(scope.slug, "admin");
-  const canTransfer = owner && !detail.has_linked_sales;
+  const canTransfer = owner && !detail.has_linked_sales && !detail.has_service_items;
   const [serviceID, setServiceID] = useState(originalServiceID);
   const [professionalID, setProfessionalID] = useState(appointment.professional_id);
   const [date, setDate] = useState(() => agendaDate(appointment.starts_at, zone));
@@ -180,7 +180,7 @@ export function AppointmentEditForm({
       <SelectField
         label="Serviço"
         value={serviceID}
-        disabled={disableInputs || catalog.loading}
+        disabled={disableInputs || catalog.loading || detail.has_service_items}
         onChange={(event) => {
           setStaff(null);
           setSlots(null);
@@ -204,6 +204,9 @@ export function AppointmentEditForm({
       </SelectField>
       {detail.has_linked_sales && (
         <p className={styles.muted}>O barbeiro desta reserva está vinculado a uma venda.</p>
+      )}
+      {detail.has_service_items && (
+        <p className={styles.muted}>A alteração mantém os serviços combinados e o barbeiro.</p>
       )}
       {staffError && <Alert tone="error">{staffError}</Alert>}
       {!staffData && !staffError && <p role="status">Buscando barbeiros…</p>}

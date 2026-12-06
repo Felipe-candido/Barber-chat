@@ -9,10 +9,22 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getCancellationHours = `-- name: GetCancellationHours :one
+SELECT cancellation_hours FROM public.shop_appointment_completion_settings WHERE shop_id=$1 FOR SHARE
+`
+
+func (q *Queries) GetCancellationHours(ctx context.Context, shopID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, getCancellationHours, shopID)
+	var cancellation_hours int32
+	err := row.Scan(&cancellation_hours)
+	return cancellation_hours, err
+}
+
 const getShopAppointmentCompletion = `-- name: GetShopAppointmentCompletion :one
-SELECT shop_id, mode, version, automatic_since, updated_at FROM shop_appointment_completion_settings WHERE shop_id=$1
+SELECT shop_id, mode, version, automatic_since, updated_at, cancellation_hours FROM shop_appointment_completion_settings WHERE shop_id=$1
 `
 
 func (q *Queries) GetShopAppointmentCompletion(ctx context.Context, shopID uuid.UUID) (ShopAppointmentCompletionSetting, error) {
@@ -24,6 +36,7 @@ func (q *Queries) GetShopAppointmentCompletion(ctx context.Context, shopID uuid.
 		&i.Version,
 		&i.AutomaticSince,
 		&i.UpdatedAt,
+		&i.CancellationHours,
 	)
 	return i, err
 }
@@ -48,19 +61,26 @@ func (q *Queries) LockAppointmentCompletionAccess(ctx context.Context, arg LockA
 
 const replaceShopAppointmentCompletion = `-- name: ReplaceShopAppointmentCompletion :execrows
 UPDATE shop_appointment_completion_settings SET mode=$1::text,version=version+1,updated_at=clock_timestamp(),
+ cancellation_hours=COALESCE($2::integer,cancellation_hours),
  automatic_since=CASE WHEN $1::text='manual' THEN NULL
   WHEN mode='automatic' THEN automatic_since ELSE clock_timestamp() END
-WHERE shop_id=$2 AND version=$3 AND version<9007199254740991
+WHERE shop_id=$3 AND version=$4 AND version<9007199254740991
 `
 
 type ReplaceShopAppointmentCompletionParams struct {
-	Mode            string    `json:"mode"`
-	ShopID          uuid.UUID `json:"shop_id"`
-	ExpectedVersion int64     `json:"expected_version"`
+	Mode              string      `json:"mode"`
+	CancellationHours pgtype.Int4 `json:"cancellation_hours"`
+	ShopID            uuid.UUID   `json:"shop_id"`
+	ExpectedVersion   int64       `json:"expected_version"`
 }
 
 func (q *Queries) ReplaceShopAppointmentCompletion(ctx context.Context, arg ReplaceShopAppointmentCompletionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, replaceShopAppointmentCompletion, arg.Mode, arg.ShopID, arg.ExpectedVersion)
+	result, err := q.db.Exec(ctx, replaceShopAppointmentCompletion,
+		arg.Mode,
+		arg.CancellationHours,
+		arg.ShopID,
+		arg.ExpectedVersion,
+	)
 	if err != nil {
 		return 0, err
 	}

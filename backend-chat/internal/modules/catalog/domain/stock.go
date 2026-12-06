@@ -28,6 +28,9 @@ const (
 	StockAdjustment   StockMovementKind = "adjustment"
 	StockSale         StockMovementKind = "sale"
 	StockSaleReversal StockMovementKind = "sale_reversal"
+	StockLoss         StockMovementKind = "loss"
+	StockInternalUse  StockMovementKind = "internal_use"
+	StockCount        StockMovementKind = "count"
 )
 
 type StockMovement struct {
@@ -52,8 +55,11 @@ func NewStockMovement(m StockMovement, now time.Time) (StockMovement, error) {
 		if m.QuantityDelta < 0 || m.SaleItemID != uuid.Nil || m.ReversesMovementID != uuid.Nil {
 			return StockMovement{}, ErrInvalidStock
 		}
-	case StockAdjustment:
+	case StockAdjustment, StockCount, StockLoss, StockInternalUse:
 		if m.SaleItemID != uuid.Nil || m.ReversesMovementID != uuid.Nil {
+			return StockMovement{}, ErrInvalidStock
+		}
+		if (m.Kind == StockLoss || m.Kind == StockInternalUse) && m.QuantityDelta > 0 {
 			return StockMovement{}, ErrInvalidStock
 		}
 	case StockSale:

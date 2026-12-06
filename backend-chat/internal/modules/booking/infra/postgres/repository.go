@@ -20,6 +20,11 @@ import (
 
 type Repository struct{ queries *db.Queries }
 
+func (r *Repository) CancellationHours(ctx context.Context, shop uuid.UUID) (int, error) {
+	hours, err := r.queries.GetCancellationHours(ctx, shop)
+	return int(hours), err
+}
+
 func NewRepository(queries *db.Queries) *Repository { return &Repository{queries} }
 func timestamp(t time.Time) pgtype.Timestamptz      { return pgtype.Timestamptz{Time: t.UTC(), Valid: true} }
 
@@ -95,6 +100,21 @@ func (r *Repository) FindByCode(ctx context.Context, shopID uuid.UUID, digest [3
 		Service:          domain.ServiceSnapshot{Name: row.ServiceName, DurationMinutes: int(row.DurationMinutes), PriceCents: row.PriceCents, Currency: row.Currency},
 		ProfessionalName: row.ProfessionalName, ShopTimezone: row.ShopTimezone, StartsAt: row.StartsAt.Time.UTC(), EndsAt: row.EndsAt.Time.UTC(),
 		Status: domain.Status(row.Status), Version: row.Version, CreatedAt: row.CreatedAt.Time.UTC(), UpdatedAt: row.UpdatedAt.Time.UTC()}, true, nil
+}
+
+func (r *Repository) SaveBookingExtras(ctx context.Context, a domain.Appointment, lines []application.BookableSelection, actor uuid.UUID, reason string) error {
+	for i, line := range lines {
+		if err := r.queries.InsertBookingServiceItem(ctx, db.InsertBookingServiceItemParams{
+			ShopID: a.ShopID, AppointmentID: a.ID, Position: int32(i + 1), ServiceID: line.ServiceID,
+			ServiceName: line.Service.Name, DurationMinutes: int32(line.Service.DurationMinutes), PriceCents: line.Service.PriceCents,
+		}); err != nil {
+			return err
+		}
+	}
+	if reason != "" {
+		return r.queries.InsertWalkInAuthorization(ctx, db.InsertWalkInAuthorizationParams{ShopID: a.ShopID, AppointmentID: a.ID, AuthorizedBy: actor, Reason: reason})
+	}
+	return nil
 }
 
 func (r *Repository) SaveCancellation(ctx context.Context, a domain.Appointment) error {

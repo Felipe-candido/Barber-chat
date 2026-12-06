@@ -103,7 +103,7 @@ test("owner opens settings from navigation and saves only allowed fields using t
     "aria-selected",
     "true",
   );
-  await page.getByRole("tab", { name: "Barbearia" }).click();
+  await page.getByRole("tab", { name: /^Barbearia\b/ }).click();
   await expect(page).toHaveURL(path);
   await expect(name(page)).toHaveValue(initial.name);
   await expect(save(page)).toBeDisabled();
@@ -148,8 +148,12 @@ test("barber cannot see the settings menu or mount the form through a direct URL
     page.getByText("Somente o proprietário pode consultar e editar", { exact: false }),
   ).toBeVisible();
   await expect(page.getByLabel("Modo de fechamento")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Minhas barbearias" })).toHaveCount(0);
   await expect(name(page)).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Configurações", exact: true })).toHaveCount(0);
+  await page.goto(`/admin/${testShop.slug}/configuracoes/nova-barbearia`);
+  await expect(page.getByText("Somente o proprietário pode acessar este cadastro.")).toBeVisible();
+  await expect(page.getByLabel("Nome da barbearia")).toHaveCount(0);
   expect(calls).toBe(0);
 });
 

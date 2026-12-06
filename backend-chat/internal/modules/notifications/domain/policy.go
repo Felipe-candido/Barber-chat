@@ -2,7 +2,10 @@ package domain
 
 import (
 	"errors"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -25,6 +28,25 @@ type Policy struct {
 	DeliveryMode        string
 	ReminderLeadMinutes int
 	Version             int64
+	Templates           MessageTemplates
+}
+
+type MessageTemplates struct {
+	ConfirmationGreeting string `json:"confirmation_greeting,omitempty"`
+	ConfirmationClosing  string `json:"confirmation_closing,omitempty"`
+	ReminderGreeting     string `json:"reminder_greeting,omitempty"`
+	ReminderClosing      string `json:"reminder_closing,omitempty"`
+}
+
+func (t MessageTemplates) Valid() bool {
+	for _, s := range []string{t.ConfirmationGreeting, t.ConfirmationClosing, t.ReminderGreeting, t.ReminderClosing} {
+		if !utf8.ValidString(s) || utf8.RuneCountInString(s) > 280 || strings.IndexFunc(s, func(r rune) bool {
+			return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r)
+		}) >= 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // DefaultPolicy is deliberately disabled until the shop is ready for messaging.
@@ -34,7 +56,7 @@ func DefaultPolicy() Policy {
 
 func (p Policy) Valid() bool {
 	return (p.DeliveryMode == "" || p.DeliveryMode == "request" || p.DeliveryMode == "automatic") && p.Version > 0 && p.ReminderLeadMinutes >= MinReminderLeadMinutes &&
-		p.ReminderLeadMinutes <= MaxReminderLeadMinutes
+		p.ReminderLeadMinutes <= MaxReminderLeadMinutes && p.Templates.Valid()
 }
 
 type SkipReason string

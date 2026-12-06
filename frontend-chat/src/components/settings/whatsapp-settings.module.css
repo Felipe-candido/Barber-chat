@@ -69,3 +69,41 @@
   font-size: var(--text-small);
   text-align: center;
 }
+.messageSection {
+  border-top: 1px solid var(--border);
+  padding-block: 0.9rem;
+}
+
+.messageSection summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.messageSection > div {
+  margin-top: 0.85rem;
+}
+
+.templateFields,
+.messageRows li {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.messagePreview {
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  padding: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.messageRows {
+  list-style: none;
+  padding: 0;
+}
+
+.messageRows li + li {
+  border-top: 1px solid var(--border);
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+}

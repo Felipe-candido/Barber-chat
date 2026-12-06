@@ -12,6 +12,7 @@ import { AppointmentDetails } from "./agenda/appointment-details";
 import { AppointmentLifecyclePanel } from "./agenda/appointment-lifecycle-panel";
 import { SaleForm } from "./commerce/sale-form";
 import { TimeOffDialog } from "./agenda/time-off-dialog";
+import { WaitList, type WaitEntry } from "./agenda/wait-list";
 import styles from "./agenda/agenda.module.css";
 
 export function AgendaPage() {
@@ -27,6 +28,8 @@ export function AgendaPage() {
   const [selling, setSelling] = useState<AdminAppointment | null>(null);
   const [creating, setCreating] = useState(false);
   const [timeOffOpen, setTimeOffOpen] = useState(false);
+  const [waitOpen, setWaitOpen] = useState(false),
+    [waiting, setWaiting] = useState<WaitEntry | null>(null);
   const [creationLocked, setCreationLocked] = useState(false);
   const [creationDirty, setCreationDirty] = useState(false);
   const [discarding, setDiscarding] = useState(false);
@@ -73,6 +76,9 @@ export function AgendaPage() {
             <Button variant="secondary" onClick={() => setTimeOffOpen(true)}>
               <CalendarOff size={18} aria-hidden="true" />
               Folgas e férias
+            </Button>
+            <Button variant="secondary" onClick={() => setWaitOpen(true)}>
+              Lista de espera
             </Button>
             <Button className={styles.headerNew} onClick={() => setCreating(true)}>
               {newAppointment}
@@ -178,6 +184,16 @@ export function AgendaPage() {
       </Modal>
       {selling && <SaleForm appointment={selling} onClose={() => setSelling(null)} />}
       {timeOffOpen && <TimeOffDialog onClose={() => setTimeOffOpen(false)} onChanged={refresh} />}
+      {waitOpen && (
+        <WaitList
+          onClose={() => setWaitOpen(false)}
+          onBook={(entry) => {
+            setWaiting(entry);
+            setWaitOpen(false);
+            setCreating(true);
+          }}
+        />
+      )}
       <Modal
         open={creating}
         onClose={() => {
@@ -191,6 +207,7 @@ export function AgendaPage() {
             return;
           }
           setCreating(false);
+          setWaiting(null);
         }}
         title="Novo agendamento"
         subtitle="Escolha um horário livre e informe os dados do cliente."
@@ -217,6 +234,7 @@ export function AgendaPage() {
         )}
         <div hidden={discarding}>
           <AdminBookingForm
+            waiting={waiting}
             onLockedChange={setCreationLocked}
             onDirtyChange={setCreationDirty}
             onCreated={refresh}

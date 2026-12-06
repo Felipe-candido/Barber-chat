@@ -350,7 +350,7 @@ test("lost Checkout response preserves the booking and retry stays explicit", as
   await dialog(page).getByRole("button", { name: "Prosseguir para a assinatura" }).click();
   const firstPayment = page.waitForEvent("popup");
   await dialog(page).getByRole("button", { name: "Abrir pagamento" }).click();
-  await expect(dialog(page)).toContainText("A tentativa pode ter sido registrada");
+  await expect(dialog(page)).toContainText("Você pode já ter começado a assinatura");
   const failedPayment = await firstPayment;
   await expect.poll(() => failedPayment.isClosed()).toBe(true);
   await dialog(page).getByRole("button", { name: "Consultar condições novamente" }).click();

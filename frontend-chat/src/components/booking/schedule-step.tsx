@@ -74,6 +74,26 @@ export function ScheduleStep({
           <p className={styles.hint}>
             Horários de {professionals.shop_name} · {professionals.shop_timezone}
           </p>
+          {flow.canAuthorizeWalkIn && (
+            <>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={flow.offGrid}
+                  onChange={(e) => flow.setOffGrid(e.target.checked)}
+                />{" "}
+                Autorizar encaixe fora da grade
+              </label>
+              {flow.offGrid && (
+                <TextField
+                  label="Motivo do encaixe"
+                  value={flow.offGridReason}
+                  maxLength={300}
+                  onChange={(e) => flow.setOffGridReason(e.target.value)}
+                />
+              )}
+            </>
+          )}
           {professionalId && date && (
             <>
               {availabilityError ? (

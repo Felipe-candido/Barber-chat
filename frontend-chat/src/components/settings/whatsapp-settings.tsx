@@ -17,6 +17,7 @@ import { useUnsavedSettings } from "@/hooks/use-unsaved-settings";
 import { Alert, Button, SelectField, TextField } from "../ui";
 import styles from "./shop-settings.module.css";
 import local from "./whatsapp-settings.module.css";
+import { WhatsAppDashboard, WhatsAppTemplates } from "./whatsapp-messages";
 
 const labels: Record<WhatsAppConnection["state"], string> = {
   not_configured: "Ainda não conectado",
@@ -76,7 +77,8 @@ export function WhatsAppSettings({
     !!settings &&
     (draft.enabled !== settings.enabled ||
       draft.delivery_mode !== settings.delivery_mode ||
-      reminderMinutes !== settings.reminder_lead_minutes);
+      reminderMinutes !== settings.reminder_lead_minutes ||
+      JSON.stringify(draft.templates) !== JSON.stringify(settings.templates));
   useUnsavedSettings(dirty, busy || uncertain);
   const refresh = useCallback(async () => {
     if (inFlight.current) return;
@@ -396,11 +398,17 @@ export function WhatsAppSettings({
               também as mensagens pendentes. Agendamentos sem autorização continuam funcionando e
               exibindo o código na tela.
             </p>
+            <WhatsAppTemplates
+              value={draft.templates ?? {}}
+              disabled={busy || uncertain}
+              onChange={(templates) => setDraft({ ...draft, templates })}
+            />
             <Button type="submit" disabled={!dirty || busy || uncertain} loading={busy}>
               Salvar preferências de WhatsApp
             </Button>
           </form>
         )}
+        <WhatsAppDashboard scope={scope} connection={connection} />
       </div>
     </section>
   );

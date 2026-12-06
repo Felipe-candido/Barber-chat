@@ -21,7 +21,8 @@ func TestStaffAppointmentTransitions(t *testing.T) {
 		reason  string
 		want    error
 	}{
-		{"complete before end", domain.StatusCompleted, end.Add(-time.Nanosecond), 1, "Finished", domain.ErrAppointmentTransitionTooEarly},
+		{"complete before start", domain.StatusCompleted, start.Add(-time.Nanosecond), 1, "Finished", domain.ErrAppointmentTransitionTooEarly},
+		{"complete before end", domain.StatusCompleted, end.Add(-time.Nanosecond), 1, "Finished", nil},
 		{"complete at end", domain.StatusCompleted, end, 1, "Finished", nil},
 		{"absence before start", domain.StatusNoShow, start.Add(-time.Nanosecond), 1, "Did not attend", domain.ErrAppointmentTransitionTooEarly},
 		{"absence at start", domain.StatusNoShow, start, 1, "Did not attend", nil},

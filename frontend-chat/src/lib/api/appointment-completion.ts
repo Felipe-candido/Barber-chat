@@ -6,6 +6,7 @@ export type CompletionMode = "automatic" | "manual";
 export type CompletionSettings = {
   shop_id: string;
   mode: CompletionMode;
+  cancellation_hours?: number;
   version: number;
   automatic_since: string | null;
   updated_at: string;
@@ -16,6 +17,7 @@ function parse(value: unknown, shopID: string): CompletionSettings {
     !v ||
     v.shop_id !== shopID ||
     !["automatic", "manual"].includes(v.mode) ||
+    (v.cancellation_hours !== undefined && !integer(v.cancellation_hours, 0, 168)) ||
     !integer(v.version, 1) ||
     !instant(v.updated_at) ||
     (v.mode === "automatic" ? !instant(v.automatic_since) : v.automatic_since !== null)
@@ -40,18 +42,27 @@ export async function saveCompletionSettings(
   mode: CompletionMode,
   version: number,
   signal?: AbortSignal,
+  cancellationHours?: number,
 ) {
   const result = parse(
     await requestJSON(path(scope), {
       method: "PUT",
-      body: { mode, version },
+      body: {
+        mode,
+        version,
+        ...(cancellationHours !== undefined ? { cancellation_hours: cancellationHours } : {}),
+      },
       authenticated: true,
       expectedUserID: scope.userID,
       signal,
     }),
     scope.shopID,
   );
-  if (result.mode !== mode || result.version !== version + 1)
+  if (
+    result.mode !== mode ||
+    result.version !== version + 1 ||
+    (cancellationHours !== undefined && result.cancellation_hours !== cancellationHours)
+  )
     throw new ApiError(
       "invalid_response",
       "O resultado do salvamento precisa ser conferido. Consulte o modo atual antes de tentar novamente.",

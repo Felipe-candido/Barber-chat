@@ -20,11 +20,16 @@ import styles from "../admin-shell.module.css";
 export function adminDestinations(slug: string, role: ShopAccess["role"]) {
   const root = adminShopPath(slug);
   return [
-    { href: root, label: "Agenda", icon: CalendarDays },
-    { href: root + "/servicos", label: "Serviços", icon: Scissors },
-    { href: root + "/produtos", label: "Produtos", icon: Package },
+    { href: root, label: "Agenda", icon: CalendarDays, showInBottomNav: true },
+    { href: root + "/servicos", label: "Serviços", icon: Scissors, showInBottomNav: true },
+    { href: root + "/produtos", label: "Produtos", icon: Package, showInBottomNav: true },
     { href: root + "/vendas", label: "Vendas", icon: ReceiptText },
-    { href: root + "/relatorios", label: "Relatórios", icon: ChartNoAxesCombined },
+    {
+      href: root + "/relatorios",
+      label: "Relatórios",
+      icon: ChartNoAxesCombined,
+      showInBottomNav: true,
+    },
     { href: root + "/contatos", label: "Clientes", icon: ContactRound },
     ...(role === "owner"
       ? [
@@ -41,12 +46,14 @@ export function AdminNavigation({
   identity,
   access,
   pathname,
+  canSwitchShop,
   onNavigate,
 }: {
   shop: AccessibleShop;
   identity: StaffIdentity;
   access: ShopAccess;
   pathname: string;
+  canSwitchShop: boolean;
   onNavigate?: () => void;
 }) {
   const initials = identity.display_name
@@ -69,10 +76,12 @@ export function AdminNavigation({
       <div className={styles.unit}>
         <span>Barbearia selecionada</span>
         <strong>{shop.name}</strong>
-        <Link href="/admin" onClick={onNavigate}>
-          <Building2 size={16} aria-hidden="true" />
-          Trocar barbearia
-        </Link>
+        {canSwitchShop && (
+          <Link href="/admin" onClick={onNavigate}>
+            <Building2 size={16} aria-hidden="true" />
+            Trocar barbearia
+          </Link>
+        )}
       </div>
       <nav aria-label="Navegação principal" className={styles.navigation}>
         {adminDestinations(shop.slug, access.role).map(({ href, label, icon: Icon }) => (

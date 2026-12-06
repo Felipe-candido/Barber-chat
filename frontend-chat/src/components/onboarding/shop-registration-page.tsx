@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, errorMessage } from "@/lib/api/client";
+import { adminShopPath } from "@/lib/api/config";
 import { registerShop, type RegisteredShop, type ShopRegistration } from "@/lib/api/registration";
 import {
   brazilianStates,
@@ -16,7 +17,8 @@ import {
   type RegistrationErrors,
 } from "@/lib/onboarding";
 import { useAdminAccess } from "../admin-access-provider";
-import { Alert, Button, SelectField, TextField, buttonClasses } from "../ui";
+import { useSelectedShop, useSelectedShopAccess } from "../shop-panel";
+import { Alert, Button, PageHeader, SelectField, TextField, buttonClasses } from "../ui";
 import { OnboardingShell } from "./onboarding-shell";
 import { ErrorSummary } from "./error-summary";
 import { useRegistrationSession } from "./use-registration-session";
@@ -51,8 +53,42 @@ const labels: Record<string, string> = {
   state: "Estado",
 };
 
-export function ShopRegistrationPage() {
-  const { user, loading, error: sessionError, retry } = useRegistrationSession();
+export function AdditionalShopRegistrationPage() {
+  const shop = useSelectedShop();
+  const access = useSelectedShopAccess();
+  const { state } = useAdminAccess();
+  if (state.status !== "ready") return null;
+  const shopPath = adminShopPath(shop.slug);
+  if (access.role !== "owner")
+    return (
+      <section className={styles.panel}>
+        <PageHeader title="Cadastrar nova barbearia" />
+        <Alert tone="warning">Somente o proprietário pode acessar este cadastro.</Alert>
+        <div>
+          <Link href={shopPath} className={buttonClasses("secondary")}>
+            Voltar para a agenda
+          </Link>
+        </div>
+      </section>
+    );
+  return (
+    <ShopRegistrationPage
+      owner={{
+        userID: state.identity.user_id,
+        displayName: state.identity.display_name,
+        returnPath: shopPath + "/configuracoes?aba=minhas-barbearias",
+      }}
+    />
+  );
+}
+
+export function ShopRegistrationPage({
+  owner,
+}: { owner?: { userID: string; displayName: string; returnPath: string } } = {}) {
+  const { user: sessionUser, loading, error: sessionError, retry } = useRegistrationSession(!owner);
+  const user =
+    !owner || sessionUser?.id.toLowerCase() === owner.userID.toLowerCase() ? sessionUser : null;
+  const ownerName = owner?.displayName;
   const { refresh, logout } = useAdminAccess();
   const router = useRouter();
   const [input, setInput] = useState<ShopRegistration>(emptyInput);
@@ -77,9 +113,10 @@ export function ShopRegistrationPage() {
         saved?.input ?? {
           ...emptyInput,
           display_name:
-            typeof user.user_metadata?.display_name === "string"
+            ownerName ??
+            (typeof user.user_metadata?.display_name === "string"
               ? user.user_metadata.display_name.slice(0, 100)
-              : "",
+              : ""),
         },
       );
       slugEdited.current = !!saved;
@@ -94,7 +131,7 @@ export function ShopRegistrationPage() {
       setBlocked(true);
     }
     setPreparedFor(user.id);
-  }, [user]);
+  }, [user, ownerName]);
   const prepared = !!user && preparedFor === user.id;
   async function submit() {
     if (inFlight.current || !user || !prepared || blocked) return;
@@ -162,7 +199,7 @@ export function ShopRegistrationPage() {
     setError("");
     try {
       await refresh();
-      router.replace(`/admin/${encodeURIComponent(created.slug)}/servicos`);
+      router.replace(adminShopPath(created.slug) + "/servicos");
     } catch {
       setError(
         "Sua barbearia foi criada, mas o painel não pôde ser carregado. Tente abrir o painel novamente; não precisa refazer o cadastro.",
@@ -208,14 +245,22 @@ export function ShopRegistrationPage() {
   }
   const confirmed = !!user?.email_confirmed_at && !user.is_anonymous;
   const locked = busy || !!attempt || blocked;
-  return (
-    <OnboardingShell step={3}>
+  const content = (
+    <>
       <div>
-        <h1>{created ? "Sua barbearia está criada" : "Agora, sua barbearia"}</h1>
+        <h1>
+          {created
+            ? "Sua barbearia está criada"
+            : owner
+              ? "Cadastrar nova barbearia"
+              : "Agora, sua barbearia"}
+        </h1>
         <p className={styles.description}>
           {created
             ? "Você já pode preparar os serviços e a equipe no painel."
-            : "Informe o essencial. Todos os campos são obrigatórios, exceto o complemento. Os demais detalhes ficarão para Configurações."}
+            : owner
+              ? "A nova barbearia ficará vinculada à sua conta."
+              : "Informe o essencial. Todos os campos são obrigatórios, exceto o complemento. Os demais detalhes ficarão para Configurações."}
         </p>
       </div>
       {error && <Alert tone="error">{error}</Alert>}
@@ -265,13 +310,24 @@ export function ShopRegistrationPage() {
             Agora cadastre seus serviços e sua equipe. Quando estiver pronto, escolha seu plano e
             ative o link de agendamento em Configurações.
           </Alert>
-          <Button loading={busy} onClick={() => void openPanel()}>
-            Abrir painel e cadastrar serviços
-          </Button>
+          {owner ? (
+            <div className={styles.actions}>
+              <a href={adminShopPath(created.slug) + "/servicos"} className={buttonClasses()}>
+                Abrir painel e cadastrar serviços
+              </a>
+              <a href={owner.returnPath} className={buttonClasses("quiet")}>
+                Voltar para Minhas barbearias
+              </a>
+            </div>
+          ) : (
+            <Button loading={busy} onClick={() => void openPanel()}>
+              Abrir painel e cadastrar serviços
+            </Button>
+          )}
         </>
       ) : prepared ? (
         <>
-          <p className={styles.description}>Conta: {user.email}</p>
+          {!owner && <p className={styles.description}>Conta: {user.email}</p>}
           {attempt && (
             <Alert tone="warning">
               Há um envio aguardando confirmação. Os dados foram preservados somente nesta aba. Use
@@ -359,40 +415,57 @@ export function ShopRegistrationPage() {
                 ? "Confirmando cadastro…"
                 : attempt
                   ? "Recuperar cadastro"
-                  : "Criar minha barbearia"}
+                  : owner
+                    ? "Cadastrar barbearia"
+                    : "Criar minha barbearia"}
             </Button>
           </form>
-          <div className={styles.actions}>
-            <Link href="/admin" className={buttonClasses("quiet")}>
-              Minhas barbearias
-            </Link>
-            <Button
-              variant="quiet"
-              disabled={busy}
-              onClick={async () => {
-                if (
-                  attempt &&
-                  !window.confirm(
-                    "Há uma tentativa pendente. Antes de cadastrar novamente, confira suas barbearias no painel. Deseja sair desta conta?",
+          {!owner && (
+            <div className={styles.actions}>
+              <Link href="/admin" className={buttonClasses("quiet")}>
+                Minhas barbearias
+              </Link>
+              <Button
+                variant="quiet"
+                disabled={busy}
+                onClick={async () => {
+                  if (
+                    attempt &&
+                    !window.confirm(
+                      "Há uma tentativa pendente. Antes de cadastrar novamente, confira suas barbearias no painel. Deseja sair desta conta?",
+                    )
                   )
-                )
-                  return;
-                try {
-                  await logout();
-                  clearRegistrationAttempt();
-                  router.replace("/login");
-                } catch (error) {
-                  setError(errorMessage(error));
-                }
-              }}
-            >
-              Sair desta conta
-            </Button>
-          </div>
+                    return;
+                  try {
+                    await logout();
+                    clearRegistrationAttempt();
+                    router.replace("/login");
+                  } catch (error) {
+                    setError(errorMessage(error));
+                  }
+                }}
+              >
+                Sair desta conta
+              </Button>
+            </div>
+          )}
         </>
       ) : (
         <p role="status">Preparando cadastro…</p>
       )}
-    </OnboardingShell>
+    </>
+  );
+  if (!owner) return <OnboardingShell step={3}>{content}</OnboardingShell>;
+  return (
+    <section className={`${styles.panel} ${styles.panelInAdmin}`}>
+      {content}
+      {!created && !busy && (
+        <div>
+          <Link href={owner.returnPath} className={buttonClasses("quiet")}>
+            Voltar para Minhas barbearias
+          </Link>
+        </div>
+      )}
+    </section>
   );
 }

@@ -13,6 +13,7 @@ import {
 import { errorMessage } from "@/lib/api/client";
 import { money } from "@/lib/model";
 import { Alert, Badge, Button } from "./ui";
+import { PublicReschedule } from "./booking/public-reschedule";
 import styles from "./booking/booking.module.css";
 
 const statusNames: Record<Appointment["status"], string> = {
@@ -43,6 +44,8 @@ export function AppointmentReceipt({
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [moved, setMoved] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const cancellingRef = useRef(false);
   const request = useRef<AbortController | null>(null);
@@ -123,12 +126,33 @@ export function AppointmentReceipt({
     }
   }
   const canCancel = details?.can_cancel && !loading && !error;
+  if (moving && details)
+    return (
+      <PublicReschedule
+        slug={slug}
+        code={code}
+        details={details}
+        onClose={() => setMoving(false)}
+        onBusy={setCancelling}
+        onSaved={(out) => {
+          setDetails(out);
+          setMoving(false);
+          setMoved(true);
+        }}
+      />
+    );
   return (
     <section className={styles.receipt} aria-label="Comprovante do agendamento">
       <h2 ref={heading} tabIndex={-1}>
         {initial && <Check size={22} aria-hidden="true" />}
         {initial ? "Agendamento registrado!" : "Informações do agendamento"}
       </h2>
+      {moved && <Alert tone="success">Seu horário foi remarcado. O código continua o mesmo.</Alert>}
+      {details?.can_reschedule && !loading && !error && !confirmCancel && (
+        <Button variant="secondary" onClick={() => setMoving(true)}>
+          Remarcar horário
+        </Button>
+      )}
       {initial && whatsapp && (
         <Alert tone={whatsapp.state === "accepted" ? "info" : "warning"}>
           {whatsapp.state === "accepted"

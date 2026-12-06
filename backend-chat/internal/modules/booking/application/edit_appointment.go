@@ -11,8 +11,9 @@ import (
 )
 
 var (
-	ErrAppointmentEditClosed = errors.New("appointment schedule can no longer change")
-	ErrAppointmentHasSales   = errors.New("appointment professional is linked to recorded sales")
+	ErrAppointmentEditClosed      = errors.New("appointment schedule can no longer change")
+	ErrAppointmentHasSales        = errors.New("appointment professional is linked to recorded sales")
+	ErrAppointmentHasServiceItems = errors.New("appointment has multiple service snapshots")
 )
 
 type AppointmentEditScope struct {
@@ -116,6 +117,9 @@ func lockEditableAppointment(ctx context.Context, tx AppointmentLifecycleTx, sco
 		return detail, time.Time{}, ErrAppointmentEditClosed
 	}
 	detail, err = tx.Store.ReadDetail(ctx, scope.ShopID, scope.AppointmentID)
+	if err == nil && detail.HasServiceItems && target != source {
+		err = ErrAppointmentHasServiceItems
+	}
 	if err == nil && detail.HasLinkedSales && target != source {
 		err = ErrAppointmentHasSales
 	}
@@ -162,6 +166,9 @@ func (uc *ManageAppointmentEdit) Availability(ctx context.Context, scope Appoint
 		if err != nil {
 			return err
 		}
+		if current.HasServiceItems && (selected.ServiceID != current.Appointment.ServiceID || selected.ProfessionalID != current.Appointment.Appointment.ProfessionalID) {
+			return ErrAppointmentHasServiceItems
+		}
 		_, slots, err := editSlots(ctx, tx, scope, current.Appointment, selected, date, now)
 		if err != nil {
 			return err
@@ -189,8 +196,12 @@ func (uc *ManageAppointmentEdit) Save(ctx context.Context, scope AppointmentEdit
 			return err
 		}
 		a := current.Appointment.Appointment
+		if current.HasServiceItems && (selected.ServiceID != current.Appointment.ServiceID || selected.ProfessionalID != a.ProfessionalID) {
+			return ErrAppointmentHasServiceItems
+		}
 		if selected.ServiceID == current.Appointment.ServiceID && selected.ProfessionalID == a.ProfessionalID && startsAt.Equal(a.StartsAt) {
 			out = current
+			out.Replayed = true
 			return nil
 		}
 		if expectedVersion != current.Appointment.Version || expectedVersion >= 9007199254740991 {

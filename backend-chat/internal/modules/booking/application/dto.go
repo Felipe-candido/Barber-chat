@@ -32,16 +32,21 @@ type CreateAppointmentInput struct {
 	IdempotencyKey string
 	// Explicit transactional-message permission; staff attests the customer agreed.
 	WhatsAppNotifications bool
+	AdditionalServiceIDs  []uuid.UUID
+	OffGridReason         string
+	WaitID                uuid.UUID
 }
 
 // ListAvailabilityInput asks about a civil date in the shop's named timezone.
 // LocalDate uses YYYY-MM-DD; it is not midnight UTC or the browser's timezone.
 // A returned slot is an observation, not a hold or an authorization to reserve it.
 type ListAvailabilityInput struct {
-	ShopSlug       string
-	ServiceID      uuid.UUID
-	ProfessionalID uuid.UUID
-	LocalDate      string
+	ShopSlug             string
+	ServiceID            uuid.UUID
+	ProfessionalID       uuid.UUID
+	LocalDate            string
+	AdditionalServiceIDs []uuid.UUID
+	OffGrid              bool
 }
 
 // AvailabilitySlot contains UTC instants for the RESERVED [StartsAt, EndsAt).
@@ -98,6 +103,10 @@ type ProfessionalsOutput struct {
 
 type AppointmentCodeInput struct{ ShopSlug, Code string }
 type AppointmentDetails struct {
-	Appointment AppointmentReceipt
-	CanCancel   bool
+	ShopID        uuid.UUID
+	Version       int64
+	CanReschedule bool
+	Replayed      bool
+	Appointment   AppointmentReceipt
+	CanCancel     bool
 }

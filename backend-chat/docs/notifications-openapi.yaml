@@ -22,6 +22,14 @@ paths:
                 enabled: {type: boolean}
                 delivery_mode: {type: string, enum: [request, automatic]}
                 reminder_lead_minutes: {type: integer, minimum: 5, maximum: 10080}
+                templates:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    confirmation_greeting: {type: string, maxLength: 280}
+                    confirmation_closing: {type: string, maxLength: 280}
+                    reminder_greeting: {type: string, maxLength: 280}
+                    reminder_closing: {type: string, maxLength: 280}
                 version: {type: integer, minimum: 0}
       responses:
         '200': {description: Saved policy and incremented version; disabling invalidates pending intents}

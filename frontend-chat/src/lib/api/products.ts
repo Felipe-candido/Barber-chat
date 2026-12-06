@@ -3,6 +3,7 @@ import { shopPathSegment } from "./config";
 import { isID } from "./identity";
 
 export type Product = {
+  inventory?: ProductInventory;
   id: string;
   shop_id: string;
   name: string;
@@ -18,7 +19,14 @@ export type Product = {
   created_at: string;
   updated_at: string;
 };
+export type ProductInventory = {
+  sku?: string;
+  barcode?: string;
+  supplier?: string;
+  cost_cents?: number;
+};
 export type ProductDraft = {
+  inventory?: ProductInventory;
   name: string;
   description: string;
   price_cents: number;
@@ -26,18 +34,29 @@ export type ProductDraft = {
   minimum_quantity: number;
 };
 export type ProductEdit = Pick<Product, "name" | "description" | "price_cents" | "active"> & {
+  inventory?: ProductInventory;
   expected_version: number;
 };
 export type StockInput = {
-  operation: "receipt" | "adjustment";
+  operation: "receipt" | "adjustment" | "count" | "loss" | "internal_use";
   quantity_delta: number;
   reason: string;
+  counted_quantity?: number;
+  expected_stock_version?: number;
 };
 export type Movement = {
   id: string;
   product_id: string;
   actor_id: string;
-  kind: "opening" | "receipt" | "adjustment" | "sale" | "sale_reversal";
+  kind:
+    | "opening"
+    | "receipt"
+    | "adjustment"
+    | "sale"
+    | "sale_reversal"
+    | "count"
+    | "loss"
+    | "internal_use";
   quantity_delta: number;
   reason: string;
   created_at: string;
@@ -68,9 +87,13 @@ export function isStockInput(value: unknown): value is StockInput {
   const s = value as StockInput;
   return (
     !!s &&
-    ["receipt", "adjustment"].includes(s.operation) &&
+    ["receipt", "adjustment", "count", "loss", "internal_use"].includes(s.operation) &&
     typeof s.quantity_delta === "number" &&
-    integer(Math.abs(s.quantity_delta), 1, maxQuantity) &&
+    (s.operation === "count"
+      ? s.quantity_delta === 0 &&
+        integer(s.counted_quantity, 0, maxQuantity) &&
+        integer(s.expected_stock_version, 1)
+      : integer(Math.abs(s.quantity_delta), 1, maxQuantity)) &&
     (s.operation !== "receipt" || s.quantity_delta > 0) &&
     typeof s.reason === "string" &&
     !!s.reason.trim()
@@ -94,6 +117,12 @@ export function parseProduct(value: unknown, shopID: string): Product {
     typeof p.name !== "string" ||
     !p.name.trim() ||
     typeof p.description !== "string" ||
+    (p.inventory !== undefined &&
+      (!p.inventory ||
+        [p.inventory.sku, p.inventory.barcode, p.inventory.supplier].some(
+          (v) => v !== undefined && typeof v !== "string",
+        ) ||
+        (p.inventory.cost_cents !== undefined && !integer(p.inventory.cost_cents)))) ||
     !integer(p.price_cents, 1) ||
     p.currency !== "BRL" ||
     typeof p.active !== "boolean" ||
@@ -122,23 +151,47 @@ function page<T>(value: unknown, parse: (v: unknown) => T): Page<T> {
 }
 export async function listProducts(
   scope: ShopRequest,
-  query: { search?: string; includeInactive?: boolean; cursor?: string } = {},
+  query: {
+    search?: string;
+    includeInactive?: boolean;
+    cursor?: string;
+    lowStock?: boolean;
+    management?: boolean;
+  } = {},
   signal?: AbortSignal,
-): Promise<Page<Product>> {
+): Promise<Page<Product> & { lowStockCount: number }> {
   const q = new URLSearchParams({ limit: "100" });
   if (query.search) q.set("search", query.search);
   if (query.includeInactive) q.set("include_inactive", "true");
+  if (query.lowStock) q.set("low_stock", "true");
+  if (query.management) q.set("management", "true");
   if (query.cursor) q.set("cursor", query.cursor);
-  const out = page(
-    await requestJSON(productPath(scope.slug) + "?" + q, {
-      authenticated: true,
-      expectedUserID: scope.userID,
-      signal,
-    }),
-    (v) => parseProduct(v, scope.shopID),
-  );
+  const raw = await requestJSON(productPath(scope.slug) + "?" + q, {
+    authenticated: true,
+    expectedUserID: scope.userID,
+    signal,
+  });
+  const out = page(raw, (v) => parseProduct(v, scope.shopID));
   if (out.items.some((p) => !query.includeInactive && !p.active)) invalidCommerceResponse();
-  return out;
+  const count = (raw as { low_stock_count?: unknown }).low_stock_count;
+  return { ...out, lowStockCount: integer(count) ? count : 0 };
+}
+export async function importProducts(
+  scope: ShopRequest,
+  body: { csv: string },
+  key: string,
+  signal?: AbortSignal,
+) {
+  const result = (await requestJSON(productPath(scope.slug) + "/import", {
+    method: "POST",
+    body,
+    idempotencyKey: key,
+    authenticated: true,
+    expectedUserID: scope.userID,
+    signal,
+  })) as { imported: number };
+  if (!result || !integer(result.imported, 1, 100)) invalidCommerceResponse();
+  return result;
 }
 function parseMutation(value: unknown, scope: ShopRequest, productID?: string): ProductMutation {
   const m = value as ProductMutation;
@@ -234,7 +287,16 @@ export async function listMovements(
         !isID(m.id) ||
         m.product_id !== id ||
         !isID(m.actor_id) ||
-        !["opening", "receipt", "adjustment", "sale", "sale_reversal"].includes(m.kind) ||
+        ![
+          "opening",
+          "receipt",
+          "adjustment",
+          "sale",
+          "sale_reversal",
+          "count",
+          "loss",
+          "internal_use",
+        ].includes(m.kind) ||
         typeof m.quantity_delta !== "number" ||
         !integer(Math.abs(m.quantity_delta), 1, maxQuantity) ||
         typeof m.reason !== "string" ||

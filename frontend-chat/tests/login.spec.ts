@@ -72,16 +72,15 @@ test("login sends credentials only to Supabase and the API receives only the acc
   await page.getByRole("button", { name: "Ocultar senha", exact: true }).click();
   await page.getByRole("button", { name: "Entrar no painel", exact: true }).click();
 
-  await expect(page).toHaveURL(/\/admin$/);
-  await expect(page.getByRole("heading", { name: /Escolha sua barbearia/ })).toBeVisible();
+  await expect(page).toHaveURL("/admin/" + testShop.slug);
+  await expect(page.getByRole("heading", { name: "Agenda", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Escolha sua barbearia/ })).toHaveCount(0);
   expect(accessCalls).toEqual(["me", "shops"]);
   expect(supabaseBody).toMatchObject({ email: testEmail, password: testPassword });
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }));
   expect(stored).toContain(session.accessToken);
   expect(stored).not.toContain(testPassword);
 
-  await page.getByRole("link", { name: "Entrar em " + testShop.name }).click();
-  await expect(page).toHaveURL("/admin/" + testShop.slug);
   await page.getByRole("link", { name: "Serviços", exact: true }).click();
   await page.getByRole("button", { name: "Adicionar serviço" }).click();
   const dialog = page.getByRole("dialog");

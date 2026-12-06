@@ -31,6 +31,7 @@ type ProductRepository interface {
 }
 
 type ProductReader interface {
+	CountLowStock(context.Context, uuid.UUID) (int64, error)
 	FindProductOutput(ctx context.Context, shopID, productID uuid.UUID) (ProductOutput, bool, error)
 	ListProducts(context.Context, ProductQuery) ([]ProductOutput, error)
 	// Owner only: expose reasons/actors on the authorized product's history.
