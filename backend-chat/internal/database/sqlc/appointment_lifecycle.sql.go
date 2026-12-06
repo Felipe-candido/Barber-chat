@@ -144,6 +144,7 @@ const getAdminAppointmentDetail = `-- name: GetAdminAppointmentDetail :one
 SELECT a.id, a.shop_id, a.customer_id, a.service_id, a.professional_id, a.service_name, a.duration_minutes, a.price_cents, a.currency, a.professional_name, a.shop_timezone, a.starts_at, a.ends_at, a.status, a.version, a.code_hash, a.created_at, a.updated_at, a.status_source, a.status_reason, a.status_actor_id, a.schedule_editor_id,s.name AS shop_name,btrim(c.first_name||' '||c.last_name)::text AS customer_name,c.phone_e164,completion.mode AS completion_mode,
     COALESCE(price.price_cents,a.price_cents)::bigint AS service_price_cents, COALESCE(price.version,0)::bigint AS price_version,
     EXISTS(SELECT 1 FROM public.sales WHERE shop_id=a.shop_id AND appointment_id=a.id)::boolean AS has_linked_sales,
+    EXISTS(SELECT 1 FROM public.booking_service_items WHERE shop_id=a.shop_id AND appointment_id=a.id)::boolean AS has_service_items,
     (a.status IN ('scheduled','confirmed') AND a.starts_at>clock_timestamp())::boolean AS schedule_editable
 FROM public.appointments a JOIN public.shops s ON s.id=a.shop_id
 JOIN public.customers c ON c.shop_id=a.shop_id AND c.id=a.customer_id
@@ -190,6 +191,7 @@ type GetAdminAppointmentDetailRow struct {
 	ServicePriceCents int64              `json:"service_price_cents"`
 	PriceVersion      int64              `json:"price_version"`
 	HasLinkedSales    bool               `json:"has_linked_sales"`
+	HasServiceItems   bool               `json:"has_service_items"`
 	ScheduleEditable  bool               `json:"schedule_editable"`
 }
 
@@ -226,6 +228,7 @@ func (q *Queries) GetAdminAppointmentDetail(ctx context.Context, arg GetAdminApp
 		&i.ServicePriceCents,
 		&i.PriceVersion,
 		&i.HasLinkedSales,
+		&i.HasServiceItems,
 		&i.ScheduleEditable,
 	)
 	return i, err

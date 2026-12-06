@@ -24,6 +24,9 @@ const movementNames = {
   adjustment: "Ajuste",
   sale: "Venda",
   sale_reversal: "Devolução de venda",
+  loss: "Perda",
+  internal_use: "Uso interno",
+  count: "Contagem de inventário",
 };
 export function StockPanel({
   scope,
@@ -56,6 +59,7 @@ export function StockPanel({
     (body, key, signal) => recordStock(scope, initial.id, body, key, signal),
   );
   const draft = command.attempt ?? last;
+  const [operationChoice, setOperationChoice] = useState("receipt");
   async function save(body?: StockInput) {
     if (body) setLast(body);
     const out = await command.submit(body);
@@ -91,12 +95,22 @@ export function StockPanel({
             setError("");
             try {
               const operation = String(values.get("operation")),
-                amount = quantity(String(values.get("quantity")), 1),
+                amount = quantity(String(values.get("quantity")), operation === "count" ? 0 : 1),
                 reason = String(values.get("reason")).trim();
               if (!reason) throw new Error("Informe o motivo da movimentação.");
               void save({
-                operation: operation === "receipt" ? "receipt" : "adjustment",
-                quantity_delta: operation === "remove" ? -amount : amount,
+                operation: ["receipt", "count", "loss", "internal_use"].includes(operation)
+                  ? (operation as StockInput["operation"])
+                  : "adjustment",
+                quantity_delta:
+                  operation === "count"
+                    ? 0
+                    : ["remove", "loss", "internal_use"].includes(operation)
+                      ? -amount
+                      : amount,
+                ...(operation === "count"
+                  ? { counted_quantity: amount, expected_stock_version: product.stock_version }
+                  : {}),
                 reason,
               });
             } catch (cause) {
@@ -112,10 +126,11 @@ export function StockPanel({
             <SelectField
               name="operation"
               label="Movimentação"
+              onChange={(e) => setOperationChoice(e.target.value)}
               defaultValue={
                 draft
-                  ? draft.operation === "receipt"
-                    ? "receipt"
+                  ? draft.operation !== "adjustment"
+                    ? draft.operation
                     : draft.quantity_delta < 0
                       ? "remove"
                       : "add"
@@ -125,16 +140,23 @@ export function StockPanel({
               <option value="receipt">Entrada de mercadoria</option>
               <option value="add">Ajuste: adicionar</option>
               <option value="remove">Ajuste: retirar</option>
+              <option value="count">Contagem de inventário</option>
+              <option value="loss">Perda de produto</option>
+              <option value="internal_use">Uso interno da barbearia</option>
             </SelectField>
             <TextField
               name="quantity"
-              label="Quantidade"
+              label={
+                operationChoice === "count" || draft?.operation === "count"
+                  ? "Quantidade contada"
+                  : "Quantidade"
+              }
               type="number"
-              min={1}
+              min={operationChoice === "count" || draft?.operation === "count" ? 0 : 1}
               max={2147483647}
               step={1}
               required
-              defaultValue={draft ? Math.abs(draft.quantity_delta) : 1}
+              defaultValue={draft ? (draft.counted_quantity ?? Math.abs(draft.quantity_delta)) : 1}
             />
             <div className={styles.full}>
               <TextareaField

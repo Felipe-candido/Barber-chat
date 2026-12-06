@@ -46,9 +46,13 @@ func (uc *PrepareBookingNotifications) Execute(ctx context.Context, input Prepar
 	}
 	scope := PayloadScope{
 		ShopID: input.ShopID, AppointmentID: input.AppointmentID,
-		ScheduleGeneration: input.ScheduleGeneration, ExpiresAt: schedule.RetainUntil(),
+		ScheduleGeneration: input.ScheduleGeneration, ExpiresAt: input.RetainUntil(schedule),
 	}
 	snapshot := input.Snapshot
+	snapshot.Templates = nil
+	if input.Policy.Templates != (domain.MessageTemplates{}) {
+		snapshot.Templates = &input.Policy.Templates
+	}
 	snapshot.StartsAt, snapshot.EndsAt = snapshot.StartsAt.UTC(), snapshot.EndsAt.UTC()
 	payload, err := uc.sealer.Seal(ctx, scope, snapshot)
 	if err != nil {

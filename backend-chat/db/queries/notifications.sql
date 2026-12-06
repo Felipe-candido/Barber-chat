@@ -1,5 +1,5 @@
 -- name: GetBookingNotificationPolicy :one
-SELECT enabled,reminder_lead_minutes,version,delivery_mode FROM shop_notification_settings WHERE shop_id=$1 FOR SHARE;
+SELECT enabled,reminder_lead_minutes,version,delivery_mode,message_templates FROM shop_notification_settings WHERE shop_id=$1 FOR SHARE;
 
 -- name: InsertBookingNotificationPlan :exec
 INSERT INTO appointment_notification_plans(shop_id,appointment_id,schedule_generation,policy_version,
@@ -11,12 +11,29 @@ INSERT INTO notification_jobs(id,shop_id,appointment_id,schedule_generation,kind
 VALUES($1,$2,$3,$4,$5,$6,$7,$8);
 
 -- name: CreateNotificationPolicy :execrows
-INSERT INTO shop_notification_settings(shop_id,enabled,reminder_lead_minutes,delivery_mode)
-VALUES($1,$2,$3,$4) ON CONFLICT(shop_id) DO NOTHING;
+INSERT INTO shop_notification_settings(shop_id,enabled,reminder_lead_minutes,delivery_mode,message_templates)
+VALUES($1,$2,$3,$4,COALESCE(sqlc.narg(message_templates)::jsonb,'{}'::jsonb)) ON CONFLICT(shop_id) DO NOTHING;
 
 -- name: UpdateNotificationPolicy :execrows
-UPDATE shop_notification_settings SET enabled=$2,reminder_lead_minutes=$3,delivery_mode=$4,version=version+1,updated_at=clock_timestamp()
+UPDATE shop_notification_settings SET enabled=$2,reminder_lead_minutes=$3,delivery_mode=$4,version=version+1,updated_at=clock_timestamp(),
+    message_templates=COALESCE(sqlc.narg(message_templates)::jsonb,message_templates)
 WHERE shop_id=$1 AND version=$5;
+
+-- name: ListShopNotificationDashboard :many
+SELECT j.appointment_id,j.kind,j.due_at,j.dispatch_mode,
+    (CASE WHEN j.delivery_state='ready' AND j.expires_at<=statement_timestamp() THEN 'expired'
+          WHEN j.delivery_state='sending' AND j.delivery_lease_until<=statement_timestamp() THEN 'unknown'
+          WHEN j.delivery_state='leased' AND j.delivery_lease_until<=statement_timestamp() THEN 'ready'
+          ELSE j.delivery_state END)::text AS status,
+    COALESCE(j.delivery_reason,'')::text AS reason
+FROM notification_jobs j
+JOIN appointments a ON a.shop_id=j.shop_id AND a.id=j.appointment_id AND a.schedule_generation=j.schedule_generation
+WHERE j.shop_id=$1 AND j.state='pending'
+  AND j.delivery_state IN ('ready','leased','sending','failed','unknown','expired')
+  AND (j.expires_at > statement_timestamp()-interval '7 days')
+ORDER BY CASE WHEN j.delivery_state IN ('failed','unknown','expired') THEN 0 ELSE 1 END,
+    abs(extract(epoch FROM j.due_at-statement_timestamp())),j.id
+LIMIT 50;
 
 -- name: FindAppointmentNotificationJobs :many
 SELECT DISTINCT ON (j.kind) j.id,j.kind,j.delivery_state,j.delivery_reason,j.delivery_lease_until,j.dispatch_mode,j.due_at,j.expires_at,j.state,

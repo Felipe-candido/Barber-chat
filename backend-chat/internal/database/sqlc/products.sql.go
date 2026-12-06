@@ -101,8 +101,20 @@ func (q *Queries) CompleteProductCommand(ctx context.Context, arg CompleteProduc
 	return result.RowsAffected(), nil
 }
 
+const countLowStockProducts = `-- name: CountLowStockProducts :one
+SELECT count(*) FROM public.products p JOIN public.product_stock s ON (p.shop_id,p.id)=(s.shop_id,s.product_id)
+WHERE p.shop_id=$1 AND p.active AND s.quantity_on_hand<=s.minimum_quantity
+`
+
+func (q *Queries) CountLowStockProducts(ctx context.Context, shopID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countLowStockProducts, shopID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const findProductOutput = `-- name: FindProductOutput :one
-SELECT p.id, p.shop_id, p.name, p.description, p.price_cents, p.currency, p.active, p.version, p.created_at, p.updated_at,s.quantity_on_hand,s.minimum_quantity,s.version AS stock_version
+SELECT p.id, p.shop_id, p.name, p.description, p.price_cents, p.currency, p.active, p.version, p.created_at, p.updated_at, p.sku, p.barcode, p.supplier, p.cost_cents,s.quantity_on_hand,s.minimum_quantity,s.version AS stock_version
 FROM public.products p JOIN public.product_stock s ON s.shop_id=p.shop_id AND s.product_id=p.id
 WHERE p.shop_id=$1 AND p.id=$2
 `
@@ -123,6 +135,10 @@ type FindProductOutputRow struct {
 	Version         int64              `json:"version"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	Sku             string             `json:"sku"`
+	Barcode         string             `json:"barcode"`
+	Supplier        string             `json:"supplier"`
+	CostCents       int64              `json:"cost_cents"`
 	QuantityOnHand  int32              `json:"quantity_on_hand"`
 	MinimumQuantity int32              `json:"minimum_quantity"`
 	StockVersion    int64              `json:"stock_version"`
@@ -142,6 +158,10 @@ func (q *Queries) FindProductOutput(ctx context.Context, arg FindProductOutputPa
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Sku,
+		&i.Barcode,
+		&i.Supplier,
+		&i.CostCents,
 		&i.QuantityOnHand,
 		&i.MinimumQuantity,
 		&i.StockVersion,
@@ -150,8 +170,8 @@ func (q *Queries) FindProductOutput(ctx context.Context, arg FindProductOutputPa
 }
 
 const insertProduct = `-- name: InsertProduct :exec
-INSERT INTO public.products(id,shop_id,name,description,price_cents,currency,active,version,created_at,updated_at)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+INSERT INTO public.products(id,shop_id,name,description,price_cents,currency,active,version,created_at,updated_at,sku,barcode,supplier,cost_cents)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
 `
 
 type InsertProductParams struct {
@@ -165,6 +185,10 @@ type InsertProductParams struct {
 	Version     int64              `json:"version"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	Sku         string             `json:"sku"`
+	Barcode     string             `json:"barcode"`
+	Supplier    string             `json:"supplier"`
+	CostCents   int64              `json:"cost_cents"`
 }
 
 func (q *Queries) InsertProduct(ctx context.Context, arg InsertProductParams) error {
@@ -179,6 +203,10 @@ func (q *Queries) InsertProduct(ctx context.Context, arg InsertProductParams) er
 		arg.Version,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.Sku,
+		arg.Barcode,
+		arg.Supplier,
+		arg.CostCents,
 	)
 	return err
 }
@@ -254,17 +282,20 @@ func (q *Queries) ListProductStockMovements(ctx context.Context, arg ListProduct
 }
 
 const listProducts = `-- name: ListProducts :many
-SELECT p.id, p.shop_id, p.name, p.description, p.price_cents, p.currency, p.active, p.version, p.created_at, p.updated_at,s.quantity_on_hand,s.minimum_quantity,s.version AS stock_version
+SELECT p.id, p.shop_id, p.name, p.description, p.price_cents, p.currency, p.active, p.version, p.created_at, p.updated_at, p.sku, p.barcode, p.supplier, p.cost_cents,s.quantity_on_hand,s.minimum_quantity,s.version AS stock_version
 FROM public.products p JOIN public.product_stock s ON s.shop_id=p.shop_id AND s.product_id=p.id
 WHERE p.shop_id=$1 AND (p.active OR $2::boolean)
-    AND ($3::text='' OR strpos(lower(p.name),lower($3::text))>0)
-    AND (NOT $4::boolean OR (p.created_at,p.id)<($5::timestamptz,$6::uuid))
-ORDER BY p.created_at DESC,p.id DESC LIMIT $7
+    AND (NOT $3::boolean OR (p.active AND s.quantity_on_hand<=s.minimum_quantity))
+    AND ($4::text='' OR strpos(lower(p.name),lower($4::text))>0
+      OR lower(p.sku)=lower($4::text) OR p.barcode=$4::text)
+    AND (NOT $5::boolean OR (p.created_at,p.id)<($6::timestamptz,$7::uuid))
+ORDER BY p.created_at DESC,p.id DESC LIMIT $8
 `
 
 type ListProductsParams struct {
 	ShopID          uuid.UUID          `json:"shop_id"`
 	IncludeInactive bool               `json:"include_inactive"`
+	LowStockOnly    bool               `json:"low_stock_only"`
 	Search          string             `json:"search"`
 	HasAfter        bool               `json:"has_after"`
 	AfterTime       pgtype.Timestamptz `json:"after_time"`
@@ -283,6 +314,10 @@ type ListProductsRow struct {
 	Version         int64              `json:"version"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	Sku             string             `json:"sku"`
+	Barcode         string             `json:"barcode"`
+	Supplier        string             `json:"supplier"`
+	CostCents       int64              `json:"cost_cents"`
 	QuantityOnHand  int32              `json:"quantity_on_hand"`
 	MinimumQuantity int32              `json:"minimum_quantity"`
 	StockVersion    int64              `json:"stock_version"`
@@ -292,6 +327,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 	rows, err := q.db.Query(ctx, listProducts,
 		arg.ShopID,
 		arg.IncludeInactive,
+		arg.LowStockOnly,
 		arg.Search,
 		arg.HasAfter,
 		arg.AfterTime,
@@ -316,6 +352,10 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 			&i.Version,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Sku,
+			&i.Barcode,
+			&i.Supplier,
+			&i.CostCents,
 			&i.QuantityOnHand,
 			&i.MinimumQuantity,
 			&i.StockVersion,
@@ -331,7 +371,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 }
 
 const lockProduct = `-- name: LockProduct :one
-SELECT id, shop_id, name, description, price_cents, currency, active, version, created_at, updated_at FROM public.products WHERE shop_id=$1 AND id=$2 FOR UPDATE
+SELECT id, shop_id, name, description, price_cents, currency, active, version, created_at, updated_at, sku, barcode, supplier, cost_cents FROM public.products WHERE shop_id=$1 AND id=$2 FOR UPDATE
 `
 
 type LockProductParams struct {
@@ -353,6 +393,10 @@ func (q *Queries) LockProduct(ctx context.Context, arg LockProductParams) (Produ
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Sku,
+		&i.Barcode,
+		&i.Supplier,
+		&i.CostCents,
 	)
 	return i, err
 }
@@ -417,8 +461,9 @@ func (q *Queries) LockProductStock(ctx context.Context, arg LockProductStockPara
 
 const updateProduct = `-- name: UpdateProduct :execrows
 UPDATE public.products SET name=$1,description=$2,price_cents=$3,
-    active=$4,version=version+1,updated_at=$5
-WHERE shop_id=$6 AND id=$7 AND version=$8
+    active=$4,version=version+1,updated_at=$5,
+    sku=$6,barcode=$7,supplier=$8,cost_cents=$9
+WHERE shop_id=$10 AND id=$11 AND version=$12
 `
 
 type UpdateProductParams struct {
@@ -427,6 +472,10 @@ type UpdateProductParams struct {
 	PriceCents      int64              `json:"price_cents"`
 	Active          bool               `json:"active"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	Sku             string             `json:"sku"`
+	Barcode         string             `json:"barcode"`
+	Supplier        string             `json:"supplier"`
+	CostCents       int64              `json:"cost_cents"`
 	ShopID          uuid.UUID          `json:"shop_id"`
 	ProductID       uuid.UUID          `json:"product_id"`
 	ExpectedVersion int64              `json:"expected_version"`
@@ -439,6 +488,10 @@ func (q *Queries) UpdateProduct(ctx context.Context, arg UpdateProductParams) (i
 		arg.PriceCents,
 		arg.Active,
 		arg.UpdatedAt,
+		arg.Sku,
+		arg.Barcode,
+		arg.Supplier,
+		arg.CostCents,
 		arg.ShopID,
 		arg.ProductID,
 		arg.ExpectedVersion,

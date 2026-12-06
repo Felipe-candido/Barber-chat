@@ -34,6 +34,18 @@ type Appointment struct {
 	ScheduleEditorID pgtype.UUID        `json:"schedule_editor_id"`
 }
 
+type AppointmentCheckoutEntry struct {
+	ShopID        uuid.UUID          `json:"shop_id"`
+	AppointmentID uuid.UUID          `json:"appointment_id"`
+	Revision      int32              `json:"revision"`
+	ActorID       uuid.UUID          `json:"actor_id"`
+	KeyDigest     []byte             `json:"key_digest"`
+	Fingerprint   []byte             `json:"fingerprint"`
+	TipCents      int64              `json:"tip_cents"`
+	Transfers     []byte             `json:"transfers"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type AppointmentCompletionPolicy struct {
 	ID          bool               `json:"id"`
 	ActivatedAt pgtype.Timestamptz `json:"activated_at"`
@@ -67,7 +79,7 @@ type AppointmentScheduleEdit struct {
 	ShopID           uuid.UUID          `json:"shop_id"`
 	AppointmentID    uuid.UUID          `json:"appointment_id"`
 	Version          int64              `json:"version"`
-	ActorID          uuid.UUID          `json:"actor_id"`
+	ActorID          pgtype.UUID        `json:"actor_id"`
 	PreviousSchedule []byte             `json:"previous_schedule"`
 	NewSchedule      []byte             `json:"new_schedule"`
 	OccurredAt       pgtype.Timestamptz `json:"occurred_at"`
@@ -184,6 +196,37 @@ type BookingRequest struct {
 	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
 }
 
+type BookingServiceItem struct {
+	ShopID          uuid.UUID `json:"shop_id"`
+	AppointmentID   uuid.UUID `json:"appointment_id"`
+	Position        int32     `json:"position"`
+	ServiceID       uuid.UUID `json:"service_id"`
+	ServiceName     string    `json:"service_name"`
+	DurationMinutes int32     `json:"duration_minutes"`
+	PriceCents      int64     `json:"price_cents"`
+}
+
+type BookingWaitList struct {
+	ID             uuid.UUID          `json:"id"`
+	ShopID         uuid.UUID          `json:"shop_id"`
+	ProfessionalID uuid.UUID          `json:"professional_id"`
+	ServiceID      uuid.UUID          `json:"service_id"`
+	FirstName      string             `json:"first_name"`
+	LastName       string             `json:"last_name"`
+	PhoneE164      string             `json:"phone_e164"`
+	PreferredDate  pgtype.Date        `json:"preferred_date"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	RemovedAt      pgtype.Timestamptz `json:"removed_at"`
+	AppointmentID  pgtype.UUID        `json:"appointment_id"`
+}
+
+type BookingWalkIn struct {
+	ShopID        uuid.UUID `json:"shop_id"`
+	AppointmentID uuid.UUID `json:"appointment_id"`
+	AuthorizedBy  uuid.UUID `json:"authorized_by"`
+	Reason        string    `json:"reason"`
+}
+
 type Customer struct {
 	ID        uuid.UUID          `json:"id"`
 	ShopID    uuid.UUID          `json:"shop_id"`
@@ -273,6 +316,10 @@ type Product struct {
 	Version     int64              `json:"version"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	Sku         string             `json:"sku"`
+	Barcode     string             `json:"barcode"`
+	Supplier    string             `json:"supplier"`
+	CostCents   int64              `json:"cost_cents"`
 }
 
 type ProductCommand struct {
@@ -422,11 +469,12 @@ type ShopAddress struct {
 }
 
 type ShopAppointmentCompletionSetting struct {
-	ShopID         uuid.UUID          `json:"shop_id"`
-	Mode           string             `json:"mode"`
-	Version        int64              `json:"version"`
-	AutomaticSince pgtype.Timestamptz `json:"automatic_since"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ShopID            uuid.UUID          `json:"shop_id"`
+	Mode              string             `json:"mode"`
+	Version           int64              `json:"version"`
+	AutomaticSince    pgtype.Timestamptz `json:"automatic_since"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	CancellationHours int32              `json:"cancellation_hours"`
 }
 
 type ShopCreationRequest struct {
@@ -453,6 +501,7 @@ type ShopNotificationSetting struct {
 	Version             int64              `json:"version"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 	DeliveryMode        string             `json:"delivery_mode"`
+	MessageTemplates    []byte             `json:"message_templates"`
 }
 
 type ShopWhatsappConnection struct {

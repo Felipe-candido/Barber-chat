@@ -24,7 +24,8 @@ export function AdminShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { logout } = useAdminAccess();
+  const { state, logout } = useAdminAccess();
+  const canSwitchShop = state.status === "ready" && state.shops.length > 1;
   const { notify } = useFeedback();
   const [open, setOpen] = useState(false);
   const drawerId = useId();
@@ -39,7 +40,13 @@ export function AdminShell({
         Ir para o conteúdo
       </a>
       <aside className={styles.desktopSidebar} aria-label="Navegação do painel">
-        <AdminNavigation shop={shop} identity={identity} access={access} pathname={pathname} />
+        <AdminNavigation
+          shop={shop}
+          identity={identity}
+          access={access}
+          pathname={pathname}
+          canSwitchShop={canSwitchShop}
+        />
       </aside>
       <NavigationDrawer open={open} onClose={closeMenu} id={drawerId}>
         <AdminNavigation
@@ -47,6 +54,7 @@ export function AdminShell({
           identity={identity}
           access={access}
           pathname={pathname}
+          canSwitchShop={canSwitchShop}
           onNavigate={closeMenu}
         />
       </NavigationDrawer>

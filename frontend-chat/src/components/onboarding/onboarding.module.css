@@ -75,6 +75,9 @@
   display: grid;
   gap: var(--space-6);
 }
+.panelInAdmin {
+  width: min(100%, 40rem);
+}
 .panel h1 {
   font-family: var(--font-display);
   font-size: 1.75rem;

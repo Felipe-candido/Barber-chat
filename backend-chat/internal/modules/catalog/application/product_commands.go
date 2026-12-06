@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/Felipe-candido/Barber-chat/internal/modules/catalog/domain"
@@ -62,7 +63,7 @@ func (uc *ProductCommands) Create(ctx context.Context, input CreateProductInput)
 	if !validProductScope(input.Scope) {
 		return ProductMutationOutput{}, ErrProductAccessDenied
 	}
-	p, err := domain.NewProduct(input.Scope.ShopID, input.Name, input.Description, input.PriceCents, uc.now())
+	p, err := domain.NewProductWithInventory(input.Scope.ShopID, input.Name, input.Description, input.PriceCents, uc.now(), input.Inventory)
 	if err != nil {
 		return ProductMutationOutput{}, err
 	}
@@ -76,7 +77,9 @@ func (uc *ProductCommands) Create(ctx context.Context, input CreateProductInput)
 	key, err := productCommandKey(input.IdempotencyKey, ProductCreateCommand, struct {
 		Name, Description       string
 		Price, Initial, Minimum int64
-	}{p.Name, p.Description, p.PriceCents, input.InitialQuantity, input.MinimumQuantity})
+		Inventory               *domain.ProductInventory `json:",omitempty"`
+		BatchFingerprint        string                   `json:",omitempty"`
+	}{p.Name, p.Description, p.PriceCents, input.InitialQuantity, input.MinimumQuantity, optionalInventory(p.Inventory), input.BatchFingerprint})
 	if err != nil {
 		return ProductMutationOutput{}, err
 	}
@@ -132,14 +135,21 @@ func (uc *ProductCommands) RecordStock(ctx context.Context, input RecordStockInp
 	if !validProductScope(input.Scope) {
 		return ProductMutationOutput{}, ErrProductAccessDenied
 	}
-	if input.Operation != StockReceive && input.Operation != StockAdjust {
+	if input.Operation != StockReceive && input.Operation != StockAdjust && input.Operation != StockLoss && input.Operation != StockInternalUse && input.Operation != StockCount {
 		return ProductMutationOutput{}, domain.ErrInvalidStock
 	}
 	id, err := uuid.NewRandom()
 	if err != nil {
 		return ProductMutationOutput{}, err
 	}
-	m, err := domain.NewStockMovement(domain.StockMovement{ID: id, ShopID: input.Scope.ShopID, ProductID: input.ProductID, ActorID: input.Scope.ActorID, Kind: domain.StockMovementKind(input.Operation), QuantityDelta: input.QuantityDelta, Reason: input.Reason}, uc.now())
+	delta := input.QuantityDelta
+	if input.Operation == StockCount {
+		if input.CountedQuantity < 0 || input.CountedQuantity > domain.MaxStockQuantity || input.ExpectedStockVersion < 1 {
+			return ProductMutationOutput{}, domain.ErrInvalidStock
+		}
+		delta = 1 // The difference is computed under the balance lock below.
+	}
+	m, err := domain.NewStockMovement(domain.StockMovement{ID: id, ShopID: input.Scope.ShopID, ProductID: input.ProductID, ActorID: input.Scope.ActorID, Kind: domain.StockMovementKind(input.Operation), QuantityDelta: delta, Reason: input.Reason}, uc.now())
 	if err != nil {
 		return ProductMutationOutput{}, err
 	}
@@ -148,7 +158,9 @@ func (uc *ProductCommands) RecordStock(ctx context.Context, input RecordStockInp
 		Kind      domain.StockMovementKind
 		Delta     int64
 		Reason    string
-	}{input.ProductID, m.Kind, m.QuantityDelta, m.Reason})
+		Counted   int64 `json:",omitempty"`
+		Version   int64 `json:",omitempty"`
+	}{input.ProductID, m.Kind, m.QuantityDelta, m.Reason, input.CountedQuantity, input.ExpectedStockVersion})
 	if err != nil {
 		return ProductMutationOutput{}, err
 	}
@@ -179,6 +191,20 @@ func (uc *ProductCommands) RecordStock(ctx context.Context, input RecordStockInp
 			if !found {
 				return ErrInconsistentProductData
 			}
+			if input.Operation == StockCount {
+				m.QuantityDelta = input.CountedQuantity - b.QuantityOnHand
+				if b.Version != input.ExpectedStockVersion {
+					return domain.ErrStockVersionConflict
+				}
+				if m.QuantityDelta == 0 {
+					product, err := productOutput(ctx, tx, p.ShopID, p.ID)
+					if err != nil {
+						return err
+					}
+					out = ProductMutationOutput{Product: product}
+					return errStockCountMatches
+				}
+			}
 			if _, err := b.Apply(m); err != nil {
 				return err
 			}
@@ -197,6 +223,9 @@ func (uc *ProductCommands) RecordStock(ctx context.Context, input RecordStockInp
 		out = ProductMutationOutput{Product: product, MovementID: result.MovementID, Replayed: replayed}
 		return nil
 	})
+	if errors.Is(err, errStockCountMatches) {
+		return out, nil
+	}
 	if err != nil {
 		return ProductMutationOutput{}, err
 	}
@@ -225,7 +254,12 @@ func (uc *ProductCommands) Update(ctx context.Context, input UpdateProductInput)
 		if p.ShopID != input.Scope.ShopID || p.ID != input.ProductID {
 			return ErrInconsistentProductData
 		}
-		next, err := p.Update(input.Details, input.ExpectedVersion, uc.now())
+		details := input.Details
+		details.Inventory = p.Inventory
+		if input.Inventory != nil {
+			details.Inventory = *input.Inventory
+		}
+		next, err := p.Update(details, input.ExpectedVersion, uc.now())
 		if err != nil {
 			return err
 		}

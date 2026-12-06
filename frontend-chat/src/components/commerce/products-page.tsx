@@ -8,6 +8,7 @@ import { useSelectedShopAccess } from "../shop-panel";
 import { Alert, Badge, Button, PageHeader, TextField } from "../ui";
 import { useCommerceScope } from "./shared";
 import { ProductForm } from "./product-form";
+import { ProductImport } from "./product-import";
 import { StockPanel } from "./stock-panel";
 import {
   SubscriptionRequiredDialog,
@@ -18,11 +19,16 @@ import styles from "./commerce.module.css";
 export function ProductsPage() {
   const scope = useCommerceScope(),
     owner = useSelectedShopAccess().role === "owner";
-  const [query, setQuery] = useState({ search: "", includeInactive: false });
+  const [query, setQuery] = useState({ search: "", includeInactive: false, lowStock: false });
+  const [lowCount, setLowCount] = useState(0);
+  const [importing, setImporting] = useState(false);
   const load = useCallback(
-    (cursor: string | undefined, signal: AbortSignal) =>
-      listProducts(scope, { ...query, cursor }, signal),
-    [scope, query],
+    async (cursor: string | undefined, signal: AbortSignal) => {
+      const result = await listProducts(scope, { ...query, cursor, management: owner }, signal);
+      if (!signal.aborted) setLowCount(result.lowStockCount);
+      return result;
+    },
+    [scope, query, owner],
   );
   const page = useCommercePage(load);
   const [editing, setEditing] = useState<Product | "new" | null>(null),
@@ -43,13 +49,22 @@ export function ProductsPage() {
         }
         actions={
           owner && (
-            <Button
-              aria-busy={gate.checking}
-              onClick={() => void gate.run(() => setEditing("new"))}
-            >
-              <Plus size={18} aria-hidden="true" />
-              Adicionar produto
-            </Button>
+            <>
+              <Button
+                aria-busy={gate.checking}
+                onClick={() => void gate.run(() => setEditing("new"))}
+              >
+                <Plus size={18} aria-hidden="true" />
+                Adicionar produto
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={gate.checking}
+                onClick={() => void gate.run(() => setImporting(true))}
+              >
+                Importar produtos
+              </Button>
+            </>
           )
         }
       />
@@ -61,6 +76,7 @@ export function ProductsPage() {
           setQuery({
             search: String(values.get("search")).trim(),
             includeInactive: owner && values.get("inactive") === "on",
+            lowStock: query.lowStock,
           });
         }}
       >
@@ -69,7 +85,7 @@ export function ProductsPage() {
           label="Buscar produto"
           type="search"
           maxLength={100}
-          placeholder="Nome do produto"
+          placeholder="Nome, SKU ou código de barras"
         />
         {owner && (
           <label className={styles.check}>
@@ -77,6 +93,14 @@ export function ProductsPage() {
             Incluir inativos
           </label>
         )}
+        <label className={styles.check}>
+          <input
+            type="checkbox"
+            checked={query.lowStock}
+            onChange={(e) => setQuery({ ...query, lowStock: e.target.checked })}
+          />{" "}
+          Mostrar estoque baixo
+        </label>
         <Button type="submit" variant="secondary">
           Buscar
         </Button>
@@ -86,6 +110,21 @@ export function ProductsPage() {
         </Button>
       </form>
       {page.error && <Alert tone="error">{page.error}</Alert>}
+      {owner && lowCount > 0 && (
+        <Alert tone="warning">
+          {lowCount === 1
+            ? "1 produto precisa de reposição."
+            : lowCount + " produtos precisam de reposição."}
+          {!query.lowStock && (
+            <Button
+              variant="quiet"
+              onClick={() => setQuery({ ...query, search: "", lowStock: true })}
+            >
+              Ver produtos
+            </Button>
+          )}
+        </Alert>
+      )}
       {gate.checking && <p role="status">Conferindo a assinatura…</p>}
       {gate.error && (
         <Alert tone="error">
@@ -103,6 +142,18 @@ export function ProductsPage() {
                 </Badge>
               </div>
               {p.description && <p>{p.description}</p>}
+              {p.inventory?.sku && <p>SKU {p.inventory.sku}</p>}
+              {owner && p.inventory?.supplier && <p>Fornecedor {p.inventory.supplier}</p>}
+              {owner && !!p.inventory?.cost_cents && (
+                <p>
+                  Margem unitária {money(p.price_cents - p.inventory.cost_cents)} (
+                  {new Intl.NumberFormat("pt-BR", {
+                    style: "percent",
+                    maximumFractionDigits: 1,
+                  }).format((p.price_cents - p.inventory.cost_cents) / p.price_cents)}
+                  )
+                </p>
+              )}
               <p>
                 {p.quantity_on_hand} unidades disponíveis{" "}
                 <span className={styles.stockHint}>· mínimo {p.minimum_quantity}</span>
@@ -149,6 +200,9 @@ export function ProductsPage() {
           onClose={close}
           onSaved={close}
         />
+      )}
+      {owner && importing && (
+        <ProductImport scope={scope} onClose={() => setImporting(false)} onSaved={page.refresh} />
       )}
       {owner && gate.required && (
         <SubscriptionRequiredDialog

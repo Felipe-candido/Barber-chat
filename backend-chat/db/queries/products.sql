@@ -1,13 +1,14 @@
 -- name: InsertProduct :exec
-INSERT INTO public.products(id,shop_id,name,description,price_cents,currency,active,version,created_at,updated_at)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10);
+INSERT INTO public.products(id,shop_id,name,description,price_cents,currency,active,version,created_at,updated_at,sku,barcode,supplier,cost_cents)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14);
 
 -- name: LockProduct :one
 SELECT * FROM public.products WHERE shop_id=$1 AND id=$2 FOR UPDATE;
 
 -- name: UpdateProduct :execrows
 UPDATE public.products SET name=sqlc.arg(name),description=sqlc.arg(description),price_cents=sqlc.arg(price_cents),
-    active=sqlc.arg(active),version=version+1,updated_at=sqlc.arg(updated_at)
+    active=sqlc.arg(active),version=version+1,updated_at=sqlc.arg(updated_at),
+    sku=sqlc.arg(sku),barcode=sqlc.arg(barcode),supplier=sqlc.arg(supplier),cost_cents=sqlc.arg(cost_cents)
 WHERE shop_id=sqlc.arg(shop_id) AND id=sqlc.arg(product_id) AND version=sqlc.arg(expected_version);
 
 -- name: InsertProductStock :exec
@@ -33,9 +34,15 @@ WHERE p.shop_id=$1 AND p.id=$2;
 SELECT p.*,s.quantity_on_hand,s.minimum_quantity,s.version AS stock_version
 FROM public.products p JOIN public.product_stock s ON s.shop_id=p.shop_id AND s.product_id=p.id
 WHERE p.shop_id=sqlc.arg(shop_id) AND (p.active OR sqlc.arg(include_inactive)::boolean)
-    AND (sqlc.arg(search)::text='' OR strpos(lower(p.name),lower(sqlc.arg(search)::text))>0)
+    AND (NOT sqlc.arg(low_stock_only)::boolean OR (p.active AND s.quantity_on_hand<=s.minimum_quantity))
+    AND (sqlc.arg(search)::text='' OR strpos(lower(p.name),lower(sqlc.arg(search)::text))>0
+      OR lower(p.sku)=lower(sqlc.arg(search)::text) OR p.barcode=sqlc.arg(search)::text)
     AND (NOT sqlc.arg(has_after)::boolean OR (p.created_at,p.id)<(sqlc.arg(after_time)::timestamptz,sqlc.arg(after_id)::uuid))
 ORDER BY p.created_at DESC,p.id DESC LIMIT sqlc.arg(page_limit);
+
+-- name: CountLowStockProducts :one
+SELECT count(*) FROM public.products p JOIN public.product_stock s ON (p.shop_id,p.id)=(s.shop_id,s.product_id)
+WHERE p.shop_id=$1 AND p.active AND s.quantity_on_hand<=s.minimum_quantity;
 
 -- name: ListProductStockMovements :many
 SELECT * FROM public.product_stock_movements

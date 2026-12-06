@@ -9,7 +9,7 @@ import {
 } from "@/lib/api/appointment-completion";
 import { ApiError, errorMessage } from "@/lib/api/client";
 import { useUnsavedSettings } from "@/hooks/use-unsaved-settings";
-import { Alert, Button, SelectField } from "../ui";
+import { Alert, Button, SelectField, TextField } from "../ui";
 import styles from "./shop-settings.module.css";
 
 export function AppointmentCompletionSettings({
@@ -24,13 +24,15 @@ export function AppointmentCompletionSettings({
   const scope = useMemo(() => ({ slug, shopID, userID }), [slug, shopID, userID]);
   const [settings, setSettings] = useState<CompletionSettings | null>(null);
   const [mode, setMode] = useState<CompletionMode>("automatic");
+  const [cutoff, setCutoff] = useState("0");
   const [busy, setBusy] = useState(false),
     [uncertain, setUncertain] = useState(false);
   const [error, setError] = useState(""),
     [notice, setNotice] = useState("");
   const controller = useRef<AbortController | null>(null),
     inFlight = useRef(false);
-  const dirty = !!settings && mode !== settings.mode;
+  const currentCutoff = String(settings?.cancellation_hours ?? 0);
+  const dirty = !!settings && (mode !== settings.mode || cutoff !== currentCutoff);
   useUnsavedSettings(dirty, busy || uncertain);
   const load = useCallback(async () => {
     if (inFlight.current) return;
@@ -45,6 +47,7 @@ export function AppointmentCompletionSettings({
       if (!c.signal.aborted) {
         setSettings(current);
         setMode(current.mode);
+        setCutoff(String(current.cancellation_hours ?? 0));
         setUncertain(false);
       }
     } catch (cause) {
@@ -74,6 +77,10 @@ export function AppointmentCompletionSettings({
   }, [load]);
   async function save() {
     if (!settings || !dirty || inFlight.current || uncertain) return;
+    if (!/^\d{1,3}$/.test(cutoff) || Number(cutoff) > 168) {
+      setError("Informe de 0 a 168 horas.");
+      return;
+    }
     inFlight.current = true;
     const c = new AbortController();
     controller.current = c;
@@ -81,11 +88,20 @@ export function AppointmentCompletionSettings({
     setError("");
     setNotice("");
     try {
-      const current = await saveCompletionSettings(scope, mode, settings.version, c.signal);
+      const current = await saveCompletionSettings(
+        scope,
+        mode,
+        settings.version,
+        c.signal,
+        cutoff === currentCutoff ? undefined : Number(cutoff),
+      );
       if (!c.signal.aborted) {
         setSettings(current);
         setMode(current.mode);
-        setNotice("Modo de fechamento salvo.");
+        setCutoff(String(current.cancellation_hours ?? 0));
+        setNotice(
+          cutoff === currentCutoff ? "Modo de fechamento salvo." : "Regras da agenda salvas.",
+        );
       }
     } catch (cause) {
       if (!c.signal.aborted) {
@@ -134,6 +150,16 @@ export function AppointmentCompletionSettings({
               <option value="automatic">Automático, após o horário reservado</option>
               <option value="manual">Manual, pela equipe</option>
             </SelectField>
+            <TextField
+              label="Antecedência para cancelamento ou remarcação (horas)"
+              type="number"
+              min={0}
+              max={168}
+              value={cutoff}
+              disabled={busy || uncertain}
+              hint="Use 0 para permitir alterações pelo cliente até o início do atendimento."
+              onChange={(e) => setCutoff(e.target.value)}
+            />
             <p>
               {mode === "manual"
                 ? "Os atendimentos continuam em aberto após o horário. A equipe marca realizado, ausência ou cancelamento na agenda. O registro de produtos continua disponível."

@@ -42,8 +42,8 @@ func TestRequestDrivenNotifications(t *testing.T) {
 			}
 		}
 		var payloadExpiry, starts time.Time
-		if err := f.pool.QueryRow(f.ctx, "SELECT p.payload_expires_at,a.starts_at FROM appointment_notification_plans p JOIN appointments a ON a.shop_id=p.shop_id AND a.id=p.appointment_id WHERE p.shop_id=$1", f.shop).Scan(&payloadExpiry, &starts); err != nil || !payloadExpiry.Equal(starts.Add(-time.Minute)) {
-			t.Fatal("manual retention was not planned before encryption", err)
+		if err := f.pool.QueryRow(f.ctx, "SELECT p.payload_expires_at,a.starts_at FROM appointment_notification_plans p JOIN appointments a ON a.shop_id=p.shop_id AND a.id=p.appointment_id WHERE p.shop_id=$1", f.shop).Scan(&payloadExpiry, &starts); err != nil || !payloadExpiry.Equal(starts) {
+			t.Fatal("the protected payload must remain available until the appointment starts", err)
 		}
 		r, err := u.Send(f.ctx, scope, "booking_reminder")
 		if err != nil || r.State != "accepted" || sender.Calls() != 1 {

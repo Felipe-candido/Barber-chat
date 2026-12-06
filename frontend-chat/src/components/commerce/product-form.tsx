@@ -72,12 +72,27 @@ export function ProductForm({
               description: String(values.get("description")).trim(),
               price_cents: priceCents(String(values.get("price"))),
             };
+            const cost = String(values.get("cost") ?? "").trim();
+            const inventory = {
+              sku: String(values.get("sku") ?? "").trim(),
+              barcode: String(values.get("barcode") ?? "").trim(),
+              supplier: String(values.get("supplier") ?? "").trim(),
+              cost_cents: cost ? priceCents(cost, 0) : 0,
+            };
+            const inventoryChange = !!(
+              inventory.sku ||
+              inventory.barcode ||
+              inventory.supplier ||
+              inventory.cost_cents ||
+              product?.inventory
+            );
             if (!base.name) throw new Error("Informe o nome do produto.");
             if (product) {
               running.current = true;
               setBusy(true);
               await updateProduct(scope, product.id, {
                 ...base,
+                ...(inventoryChange ? { inventory } : {}),
                 active: values.get("active") === "on",
                 expected_version: product.version,
               });
@@ -86,6 +101,7 @@ export function ProductForm({
             } else {
               const body: ProductDraft = {
                 ...base,
+                ...(inventoryChange ? { inventory } : {}),
                 initial_quantity: quantity(String(values.get("initial"))),
                 minimum_quantity: quantity(String(values.get("minimum"))),
               };
@@ -141,6 +157,34 @@ export function ProductForm({
             required
             defaultValue={draft ? (draft.price_cents / 100).toFixed(2).replace(".", ",") : ""}
             placeholder="39,90"
+          />
+          <TextField
+            name="cost"
+            label="Custo unitário (R$, opcional)"
+            inputMode="decimal"
+            defaultValue={
+              draft?.inventory?.cost_cents
+                ? (draft.inventory.cost_cents / 100).toFixed(2).replace(".", ",")
+                : ""
+            }
+          />
+          <TextField
+            name="supplier"
+            label="Fornecedor (opcional)"
+            maxLength={150}
+            defaultValue={draft?.inventory?.supplier ?? ""}
+          />
+          <TextField
+            name="sku"
+            label="SKU (opcional)"
+            maxLength={80}
+            defaultValue={draft?.inventory?.sku ?? ""}
+          />
+          <TextField
+            name="barcode"
+            label="Código de barras (opcional)"
+            maxLength={40}
+            defaultValue={draft?.inventory?.barcode ?? ""}
           />
           {product ? (
             <label className={styles.check}>

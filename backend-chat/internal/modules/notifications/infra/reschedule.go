@@ -13,10 +13,16 @@ import (
 )
 
 type RescheduleReminder struct {
-	queries *db.Queries
-	store   *postgres.PlanningStore
-	prepare *app.PrepareBookingNotifications
-	opener  app.PayloadOpener
+	queries      *db.Queries
+	store        *postgres.PlanningStore
+	prepare      *app.PrepareBookingNotifications
+	opener       app.PayloadOpener
+	notifyChange bool
+}
+
+func (r *RescheduleReminder) WithChangeNotice() *RescheduleReminder {
+	r.notifyChange = true
+	return r
 }
 
 func NewRescheduleReminder(q *db.Queries, prepare *app.PrepareBookingNotifications, opener app.PayloadOpener) *RescheduleReminder {
@@ -56,11 +62,15 @@ func (r *RescheduleReminder) Prepare(ctx context.Context, edit booking.Appointme
 	snapshot.StartsAt, snapshot.EndsAt = edit.Change.StartsAt, edit.Change.EndsAt
 	snapshot.ProfessionalName, snapshot.ServiceName = edit.Change.ProfessionalName, edit.Change.Service.Name
 	snapshot.PriceCents, snapshot.Currency = edit.Change.Service.PriceCents, edit.Change.Service.Currency
+	snapshot.Rescheduled = r.notifyChange
 	input := app.PrepareBookingNotificationsInput{
 		ShopID: scope.ShopID, AppointmentID: scope.AppointmentID, ScheduleGeneration: edit.Version,
-		CreatedAt: edit.ObservedAt, Policy: policy, PermissionGranted: true, Snapshot: snapshot,
+		CreatedAt: edit.ObservedAt, Policy: policy, PermissionGranted: true, Snapshot: snapshot, RetainForRescheduling: r.notifyChange,
 	}
 	prepared, err := r.prepare.Execute(ctx, input)
+	if err == nil && r.notifyChange && prepared.Schedule.Confirmation.Valid() {
+		return func(ctx context.Context) error { return r.store.Save(ctx, input, prepared) }, nil
+	}
 	if err != nil || !prepared.Schedule.Reminder.Valid() {
 		return nil, err
 	}

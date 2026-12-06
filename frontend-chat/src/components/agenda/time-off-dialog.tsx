@@ -36,6 +36,9 @@ export function TimeOffDialog({
     [through, setThrough] = useState("");
   const [attempt, setAttempt] = useState<TimeOffAttempt | null>(null),
     [removing, setRemoving] = useState<TimeOffBlock | null>(null);
+  const [hours, setHours] = useState(false),
+    [starts, setStarts] = useState(""),
+    [ends, setEnds] = useState("");
   const inFlight = useRef(false),
     request = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
@@ -72,7 +75,8 @@ export function TimeOffDialog({
       id: crypto.randomUUID(),
       professional,
       from_date: from,
-      through_date: through,
+      through_date: hours ? from : through,
+      ...(hours ? { starts, ends } : {}),
     };
     inFlight.current = true;
     setBusy(true);
@@ -83,7 +87,11 @@ export function TimeOffDialog({
       await saveTimeOff(shop.slug, sent, c.signal);
       if (c.signal.aborted) return;
       setAttempt(null);
-      notify("Período bloqueado. Você não receberá novos agendamentos nesses dias.");
+      notify(
+        sent.starts
+          ? "Horário bloqueado."
+          : "Período bloqueado. Você não receberá novos agendamentos nesses dias.",
+      );
       onChanged();
       await load();
     } catch (cause) {
@@ -169,8 +177,16 @@ export function TimeOffDialog({
                     Suas folgas: <strong>{data.professionals[0]?.name}</strong>
                   </p>
                 )}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={hours}
+                    onChange={(e) => setHours(e.target.checked)}
+                  />{" "}
+                  Bloquear apenas algumas horas
+                </label>
                 <TextField
-                  label="Primeiro dia sem atendimento"
+                  label={hours ? "Data do bloqueio" : "Primeiro dia sem atendimento"}
                   type="date"
                   required
                   min={data.today}
@@ -181,16 +197,35 @@ export function TimeOffDialog({
                     if (through < e.target.value) setThrough(e.target.value);
                   }}
                 />
-                <TextField
-                  label="Último dia sem atendimento"
-                  type="date"
-                  required
-                  min={from || data.today}
-                  max={data.max_date}
-                  hint="Você pode bloquear até um ano por vez, dentro dos próximos dois anos."
-                  value={through}
-                  onChange={(e) => setThrough(e.target.value)}
-                />
+                {hours ? (
+                  <>
+                    <TextField
+                      label="Início"
+                      type="time"
+                      required
+                      value={starts}
+                      onChange={(e) => setStarts(e.target.value)}
+                    />
+                    <TextField
+                      label="Fim"
+                      type="time"
+                      required
+                      value={ends}
+                      onChange={(e) => setEnds(e.target.value)}
+                    />
+                  </>
+                ) : (
+                  <TextField
+                    label="Último dia sem atendimento"
+                    type="date"
+                    required
+                    min={from || data.today}
+                    max={data.max_date}
+                    hint="Você pode bloquear até um ano por vez, dentro dos próximos dois anos."
+                    value={through}
+                    onChange={(e) => setThrough(e.target.value)}
+                  />
+                )}
               </fieldset>
               {!data.professionals.length && (
                 <Alert>Cadastre um barbeiro na tela Equipe antes de adicionar folgas.</Alert>

@@ -20,7 +20,7 @@ export function BottomNavigation({
   menuOpen: boolean;
   onOpenMenu: () => void;
 }) {
-  const primary = adminDestinations(slug, role).slice(0, 4);
+  const primary = adminDestinations(slug, role).filter((item) => item.showInBottomNav);
   const elsewhere = !primary.some((item) => item.href === pathname);
   return (
     <nav aria-label="Navegação rápida" className={styles.tabBar} data-tab-bar>

@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
-import { LoaderCircle, RefreshCw, Save } from "lucide-react";
+import { LoaderCircle, Plus, RefreshCw, Save } from "lucide-react";
 import { useShopSettings } from "@/hooks/use-shop-settings";
 import { useShopCommercial } from "@/hooks/use-shop-commercial";
 import { useSubscriptionCheckout } from "@/hooks/use-subscription-checkout";
 import { useBillingPortal } from "@/hooks/use-billing-portal";
 import { useUnsavedSettings } from "@/hooks/use-unsaved-settings";
+import { adminShopPath } from "@/lib/api/config";
+import type { AccessibleShop } from "@/lib/api/identity";
 import { brazilianStates } from "@/lib/shop-address";
 import {
   settingsLabels,
@@ -38,6 +40,7 @@ const tabs = [
   { id: "barbearia", label: "Barbearia" },
   { id: "whatsapp", label: "WhatsApp" },
   { id: "agenda", label: "Agenda" },
+  { id: "minhas-barbearias", label: "Minhas barbearias" },
 ] as const;
 type TabID = (typeof tabs)[number]["id"];
 
@@ -85,11 +88,22 @@ export function ShopSettingsPage() {
       shopID={shop.shop_id}
       slug={shop.slug}
       userID={state.identity.user_id}
+      shops={state.shops}
     />
   );
 }
 
-function OwnerSettings({ shopID, slug, userID }: { shopID: string; slug: string; userID: string }) {
+function OwnerSettings({
+  shopID,
+  slug,
+  userID,
+  shops,
+}: {
+  shopID: string;
+  slug: string;
+  userID: string;
+  shops: AccessibleShop[];
+}) {
   const { syncShopName } = useAdminAccess();
   const editor = useShopSettings(slug, shopID, userID, syncShopName);
   const commercial = useShopCommercial(slug, shopID, userID, editor.settings?.version);
@@ -174,10 +188,7 @@ function OwnerSettings({ shopID, slug, userID }: { shopID: string; slug: string;
 
   return (
     <section className={styles.page}>
-      <PageHeader
-        title="Configurações"
-        description="Assinatura, dados da barbearia, WhatsApp e agenda."
-      />
+      <PageHeader title="Configurações" />
       <div className={styles.tabs} role="tablist" aria-label="Grupos de configurações">
         {tabs.map((item) => (
           <button
@@ -223,6 +234,38 @@ function OwnerSettings({ shopID, slug, userID }: { shopID: string; slug: string;
         </div>
         <div {...panel("agenda")}>
           <AppointmentCompletionSettings slug={slug} shopID={shopID} userID={userID} />
+        </div>
+        <div {...panel("minhas-barbearias")}>
+          <section className={styles.section} aria-labelledby="my-shops-title">
+            <div className={styles.shopListHeader}>
+              <h2 id="my-shops-title">Barbearias da sua conta</h2>
+              <Link
+                href={adminShopPath(slug) + "/configuracoes/nova-barbearia"}
+                className={buttonClasses()}
+              >
+                <Plus size={18} aria-hidden="true" />
+                Cadastrar nova barbearia
+              </Link>
+            </div>
+            <ul className={styles.shopList} role="list">
+              {shops.map((shop) => (
+                <li key={shop.shop_id}>
+                  <strong>{shop.name}</strong>
+                  {shop.shop_id === shopID ? (
+                    <span>Barbearia atual</span>
+                  ) : (
+                    <Link
+                      href={adminShopPath(shop.slug)}
+                      className={buttonClasses("secondary")}
+                      aria-label={`Abrir agenda de ${shop.name}`}
+                    >
+                      Abrir agenda
+                    </Link>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
         </div>
         <div {...panel("barbearia")}>
           <div className={styles.panelTools}>

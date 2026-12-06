@@ -12,6 +12,12 @@ export type WhatsAppConnection = {
   error_code: string;
 };
 export type PairingQR = { png: string; discard_after: string };
+export type MessageTemplates = {
+  confirmation_greeting?: string;
+  confirmation_closing?: string;
+  reminder_greeting?: string;
+  reminder_closing?: string;
+};
 export type NotificationSettings = {
   enabled: boolean;
   delivery_mode: "request" | "automatic";
@@ -19,6 +25,15 @@ export type NotificationSettings = {
   version: number;
   delivery_available: boolean;
   automatic_available: boolean;
+  templates?: MessageTemplates;
+};
+export type NotificationDashboardRow = {
+  appointment_id: string;
+  kind: BookingMessageStatus["kind"];
+  due_at: string;
+  mode: BookingMessageStatus["mode"];
+  status: string;
+  reason?: string;
 };
 export type BookingMessageStatus = {
   receipt?: "" | "accepted" | "delivered" | "read";
@@ -91,7 +106,30 @@ function settings(v: unknown): NotificationSettings {
     typeof r.automatic_available !== "boolean"
   )
     invalid();
+  if (r.templates !== undefined) {
+    for (const value of Object.values(record(r.templates))) {
+      if (typeof value !== "string" || Array.from(value).length > 280) invalid();
+    }
+  }
   return r as NotificationSettings;
+}
+export async function getNotificationDashboard(s: ShopRequest, signal?: AbortSignal) {
+  const rows = await requestJSON(base(s) + "/notifications/dashboard", auth(s, signal));
+  if (!Array.isArray(rows) || rows.length > 50) invalid();
+  return rows.map((value): NotificationDashboardRow => {
+    const r = record(value);
+    if (
+      typeof r.appointment_id !== "string" ||
+      !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(r.appointment_id) ||
+      !["booking_confirmation", "booking_reminder"].includes(String(r.kind)) ||
+      !instant(r.due_at) ||
+      !["request", "automatic"].includes(String(r.mode)) ||
+      !messageStates.includes(String(r.status)) ||
+      (r.reason !== undefined && typeof r.reason !== "string")
+    )
+      invalid();
+    return r as NotificationDashboardRow;
+  });
 }
 export async function getWhatsAppConnection(s: ShopRequest, signal?: AbortSignal) {
   return connection(await requestJSON(base(s) + "/whatsapp/connection", auth(s, signal)));
@@ -147,6 +185,7 @@ export async function saveNotificationSettings(
         delivery_mode: input.delivery_mode,
         reminder_lead_minutes: input.reminder_lead_minutes,
         version: input.version,
+        templates: input.templates,
       },
     }),
   );

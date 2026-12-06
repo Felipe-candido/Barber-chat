@@ -22,6 +22,8 @@ var (
 // never a public request DTO. It is intentionally independent of their entities.
 // Phone normalization and permission verification belong to their owning module.
 type BookingSnapshot struct {
+	Templates        *domain.MessageTemplates `json:",omitempty"`
+	Rescheduled      bool                     `json:",omitempty"`
 	ShopName         string
 	ShopSlug         string
 	ShopAddress      string
@@ -82,14 +84,22 @@ type ProtectedPayload struct {
 }
 
 type PrepareBookingNotificationsInput struct {
-	ShopID             uuid.UUID
-	AppointmentID      uuid.UUID
-	ScheduleGeneration int64
-	CreatedAt          time.Time
-	Policy             domain.Policy
+	RetainForRescheduling bool
+	ShopID                uuid.UUID
+	AppointmentID         uuid.UUID
+	ScheduleGeneration    int64
+	CreatedAt             time.Time
+	Policy                domain.Policy
 	// Derived from the recorded transactional permission, not assumed from phone.
 	PermissionGranted bool
 	Snapshot          BookingSnapshot
+}
+
+func (i PrepareBookingNotificationsInput) RetainUntil(schedule domain.Schedule) time.Time {
+	if i.RetainForRescheduling {
+		return i.Snapshot.StartsAt.UTC().Truncate(time.Microsecond)
+	}
+	return schedule.RetainUntil()
 }
 
 // PreparedBookingNotifications must eventually be stored by the caller in the

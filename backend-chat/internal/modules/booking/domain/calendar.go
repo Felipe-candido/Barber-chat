@@ -16,6 +16,17 @@ type Calendar struct {
 	Busy    []Interval
 }
 
+// Walk-in candidates use a finer grid inside the current working windows.
+// Busy intervals, service duration and configured cleanup time still apply.
+func (c Calendar) WalkInSlots(date, timezone string, duration int, now time.Time) ([]Interval, error) {
+	policy, err := NewSlotPolicy(5, c.Policy.BufferMinutes())
+	if err != nil {
+		return nil, err
+	}
+	c.Policy = policy
+	return c.AvailableSlots(date, timezone, duration, now)
+}
+
 // AvailableSlots translates the local grid to UTC and filters the whole reserved
 // interval. Ambiguous/nonexistent civil minutes and DST-crossing reservations are
 // deliberately omitted instead of silently shifting a customer's appointment.

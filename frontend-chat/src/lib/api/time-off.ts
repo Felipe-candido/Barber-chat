@@ -21,6 +21,8 @@ export type TimeOffAttempt = {
   professional: string;
   from_date: string;
   through_date: string;
+  starts?: string;
+  ends?: string;
 };
 
 function invalid(): never {
@@ -107,7 +109,11 @@ export async function saveTimeOff(slug: string, attempt: TimeOffAttempt, signal?
       authenticated: true,
       method: "PUT",
       signal,
-      body: { from_date: attempt.from_date, through_date: attempt.through_date },
+      body: {
+        from_date: attempt.from_date,
+        through_date: attempt.through_date,
+        ...(attempt.starts ? { starts: attempt.starts, ends: attempt.ends } : {}),
+      },
     }),
   );
   if (saved.id !== attempt.id || saved.professional_id !== attempt.professional) invalid();

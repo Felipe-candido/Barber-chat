@@ -43,6 +43,7 @@ type HandlerConfig struct {
 	Booking                 *bookinghttp.Handler
 	Agenda                  *bookinghttp.AgendaHandler
 	TimeOff                 *bookinghttp.TimeOffHandler
+	WaitList                http.HandlerFunc
 	AppointmentLifecycle    *bookinghttp.LifecycleHandler
 	AppointmentEdit         *bookinghttp.AppointmentEditHandler
 	CompletionSettings      *bookinghttp.CompletionSettingsHandler
@@ -136,7 +137,9 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 		router.Options(base+"/notifications/options", accessmiddleware.Preflight(http.MethodGet))
 		router.With(authenticate, shopAccess).Get(base+"/notifications/options", cfg.Notifications.PublicOptions)
 		router.Options(base+"/notifications/settings", accessmiddleware.Preflight(http.MethodGet, http.MethodPut))
+		router.Options(base+"/notifications/dashboard", accessmiddleware.Preflight(http.MethodGet))
 		router.With(authenticate, shopAccess, accessmiddleware.OwnerOnly).MethodFunc(http.MethodGet, base+"/notifications/settings", cfg.Notifications.Settings)
+		router.With(authenticate, shopAccess, accessmiddleware.OwnerOnly).MethodFunc(http.MethodGet, base+"/notifications/dashboard", cfg.Notifications.Dashboard)
 		router.With(authenticate, shopAccess, accessmiddleware.OwnerOnly).MethodFunc(http.MethodPut, base+"/notifications/settings", cfg.Notifications.Settings)
 		status := base + "/appointments/{appointmentID}/notifications"
 		router.Options(status, accessmiddleware.Preflight(http.MethodGet))
@@ -180,6 +183,8 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 		router.Options(base, accessmiddleware.Preflight(http.MethodGet, http.MethodPost))
 		router.With(authenticate, shopAccess).Get(base, cfg.Products.List)
 		router.With(authenticate, shopAccess, accessmiddleware.OwnerOnly).Post(base, cfg.Products.Create)
+		router.Options(base+"/import", accessmiddleware.Preflight(http.MethodPost))
+		router.With(authenticate, shopAccess, accessmiddleware.OwnerOnly).Post(base+"/import", cfg.Products.Import)
 		router.Options(base+"/{productID}", accessmiddleware.Preflight(http.MethodPut))
 		router.With(authenticate, shopAccess, accessmiddleware.OwnerOnly).Put(base+"/{productID}", cfg.Products.Update)
 		router.Options(base+"/{productID}/stock-minimum", accessmiddleware.Preflight(http.MethodPut))
@@ -266,6 +271,14 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 		router.With(authenticate, shopAccess).Method(http.MethodPut, resource, cfg.TimeOff)
 		router.With(authenticate, shopAccess).Method(http.MethodDelete, resource, cfg.TimeOff)
 	}
+	if cfg.WaitList != nil {
+		base := "/api/v1/admin/shops/{slug}/wait-list"
+		router.Options(base, accessmiddleware.Preflight(http.MethodGet, http.MethodPost))
+		router.With(authenticate, shopAccess).Get(base, cfg.WaitList)
+		router.With(authenticate, shopAccess).Post(base, cfg.WaitList)
+		router.Options(base+"/{waitID}", accessmiddleware.Preflight(http.MethodDelete))
+		router.With(authenticate, shopAccess).Delete(base+"/{waitID}", cfg.WaitList)
+	}
 	if cfg.AppointmentLifecycle != nil {
 		base := "/api/v1/admin/shops/{slug}/appointments/{appointmentID}"
 		router.Options(base, accessmiddleware.Preflight(http.MethodGet))
@@ -274,6 +287,9 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 		router.With(authenticate, shopAccess).Post(base+"/status", cfg.AppointmentLifecycle.Change)
 		router.Options(base+"/price", accessmiddleware.Preflight(http.MethodPut))
 		router.With(authenticate, shopAccess).Put(base+"/price", cfg.AppointmentLifecycle.AdjustPrice)
+		router.Options(base+"/checkout", accessmiddleware.Preflight(http.MethodGet, http.MethodPost))
+		router.With(authenticate, shopAccess).Get(base+"/checkout", cfg.AppointmentLifecycle.Checkout)
+		router.With(authenticate, shopAccess).Post(base+"/checkout", cfg.AppointmentLifecycle.Checkout)
 	}
 	if cfg.AppointmentEdit != nil {
 		schedule := "/api/v1/admin/shops/{slug}/appointments/{appointmentID}/schedule"

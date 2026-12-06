@@ -273,14 +273,10 @@
 /* Section tabs: one group of settings on screen at a time. */
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
   width: min(100%, 48rem);
-  overflow-x: auto;
   border-bottom: 1px solid var(--color-border);
-  scrollbar-width: none;
-}
-.tabs::-webkit-scrollbar {
-  display: none;
 }
 .tab {
   position: relative;
@@ -327,6 +323,37 @@
 }
 .panel[hidden] {
   display: none;
+}
+.shopListHeader,
+.shopList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.shopListHeader h2 {
+  margin: 0;
+}
+.shopList {
+  list-style: none;
+  margin: var(--space-5) 0 0;
+  padding: 0;
+}
+.shopList li {
+  border-top: 1px solid var(--color-border);
+  padding: var(--space-3) 0;
+}
+.shopList li:last-child {
+  padding-bottom: 0;
+}
+.shopList strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.shopList span {
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
 }
 .panelTools {
   display: flex;

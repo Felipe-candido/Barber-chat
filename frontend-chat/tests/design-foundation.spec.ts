@@ -120,7 +120,7 @@ test("logout errors remain visible until dismissed and are not reported as succe
   page,
 }) => {
   await installSupabaseSession(page);
-  await mockAdminAccess(page);
+  await mockAdminAccess(page, [testShop, otherShop]);
   await page.route("https://test-project.supabase.co/auth/v1/logout**", (route) =>
     route.fulfill({
       status: 503,

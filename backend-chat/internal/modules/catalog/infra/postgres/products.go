@@ -37,7 +37,14 @@ func productInstant(t pgtype.Timestamptz) (time.Time, error) {
 }
 
 func (s *ProductStore) InsertProduct(ctx context.Context, p domain.Product) error {
-	return s.q.InsertProduct(ctx, db.InsertProductParams{ID: p.ID, ShopID: p.ShopID, Name: p.Name, Description: p.Description, PriceCents: p.PriceCents, Currency: p.Currency, Active: p.Active, Version: p.Version, CreatedAt: productTimestamp(p.CreatedAt), UpdatedAt: productTimestamp(p.UpdatedAt)})
+	return productCodeError(s.q.InsertProduct(ctx, db.InsertProductParams{ID: p.ID, ShopID: p.ShopID, Name: p.Name, Description: p.Description, PriceCents: p.PriceCents, Currency: p.Currency, Active: p.Active, Version: p.Version, CreatedAt: productTimestamp(p.CreatedAt), UpdatedAt: productTimestamp(p.UpdatedAt), Sku: p.Inventory.SKU, Barcode: p.Inventory.Barcode, Supplier: p.Inventory.Supplier, CostCents: p.Inventory.CostCents}))
+}
+func productCodeError(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && (pgErr.ConstraintName == "products_shop_sku" || pgErr.ConstraintName == "products_shop_barcode") {
+		return application.ErrProductCodeInUse
+	}
+	return err
 }
 func (s *ProductStore) LockProduct(ctx context.Context, shopID, productID uuid.UUID) (domain.Product, bool, error) {
 	r, err := s.q.LockProduct(ctx, db.LockProductParams{ShopID: shopID, ID: productID})
@@ -55,11 +62,11 @@ func (s *ProductStore) LockProduct(ctx context.Context, shopID, productID uuid.U
 	if err != nil {
 		return domain.Product{}, false, err
 	}
-	return domain.Product{ID: r.ID, ShopID: r.ShopID, ProductDetails: domain.ProductDetails{Name: r.Name, Description: r.Description, PriceCents: r.PriceCents, Active: r.Active}, Currency: r.Currency, Version: r.Version, CreatedAt: created, UpdatedAt: updated}, true, nil
+	return domain.Product{ID: r.ID, ShopID: r.ShopID, ProductDetails: domain.ProductDetails{Name: r.Name, Description: r.Description, PriceCents: r.PriceCents, Active: r.Active, Inventory: domain.ProductInventory{SKU: r.Sku, Barcode: r.Barcode, Supplier: r.Supplier, CostCents: r.CostCents}}, Currency: r.Currency, Version: r.Version, CreatedAt: created, UpdatedAt: updated}, true, nil
 }
 func (s *ProductStore) UpdateProduct(ctx context.Context, p domain.Product, version int64) (bool, error) {
-	count, err := s.q.UpdateProduct(ctx, db.UpdateProductParams{ShopID: p.ShopID, ProductID: p.ID, Name: p.Name, Description: p.Description, PriceCents: p.PriceCents, Active: p.Active, UpdatedAt: productTimestamp(p.UpdatedAt), ExpectedVersion: version})
-	return count == 1, err
+	count, err := s.q.UpdateProduct(ctx, db.UpdateProductParams{ShopID: p.ShopID, ProductID: p.ID, Name: p.Name, Description: p.Description, PriceCents: p.PriceCents, Active: p.Active, UpdatedAt: productTimestamp(p.UpdatedAt), ExpectedVersion: version, Sku: p.Inventory.SKU, Barcode: p.Inventory.Barcode, Supplier: p.Inventory.Supplier, CostCents: p.Inventory.CostCents})
+	return count == 1, productCodeError(err)
 }
 func (s *ProductStore) InsertStockBalance(ctx context.Context, b domain.StockBalance) error {
 	if b.QuantityOnHand != 0 || b.Version != 1 || b.MinimumQuantity < 0 || b.MinimumQuantity > domain.MaxStockQuantity {
@@ -114,7 +121,7 @@ func productView(r db.FindProductOutputRow) (application.ProductOutput, error) {
 	if err != nil {
 		return application.ProductOutput{}, err
 	}
-	return application.ProductOutput{ID: r.ID, ShopID: r.ShopID, Name: r.Name, Description: r.Description, PriceCents: r.PriceCents, Currency: r.Currency, Active: r.Active, Version: r.Version, CreatedAt: created, UpdatedAt: updated, QuantityOnHand: int64(r.QuantityOnHand), MinimumQuantity: int64(r.MinimumQuantity), StockVersion: r.StockVersion}, nil
+	return application.ProductOutput{ID: r.ID, ShopID: r.ShopID, Name: r.Name, Description: r.Description, PriceCents: r.PriceCents, Currency: r.Currency, Active: r.Active, Version: r.Version, CreatedAt: created, UpdatedAt: updated, QuantityOnHand: int64(r.QuantityOnHand), MinimumQuantity: int64(r.MinimumQuantity), StockVersion: r.StockVersion, Inventory: domain.ProductInventory{SKU: r.Sku, Barcode: r.Barcode, Supplier: r.Supplier, CostCents: r.CostCents}}, nil
 }
 func (s *ProductStore) FindProductOutput(ctx context.Context, shopID, productID uuid.UUID) (application.ProductOutput, bool, error) {
 	r, err := s.q.FindProductOutput(ctx, db.FindProductOutputParams{ShopID: shopID, ID: productID})
@@ -128,7 +135,7 @@ func (s *ProductStore) FindProductOutput(ctx context.Context, shopID, productID 
 	return view, err == nil, err
 }
 func (s *ProductStore) ListProducts(ctx context.Context, input application.ProductQuery) ([]application.ProductOutput, error) {
-	p := db.ListProductsParams{ShopID: input.ShopID, Search: input.Search, IncludeInactive: input.IncludeInactive, PageLimit: int32(input.Limit)}
+	p := db.ListProductsParams{ShopID: input.ShopID, Search: input.Search, IncludeInactive: input.IncludeInactive, PageLimit: int32(input.Limit), LowStockOnly: input.LowStockOnly}
 	if input.After != nil {
 		p.HasAfter = true
 		p.AfterID = input.After.ProductID
@@ -149,6 +156,10 @@ func (s *ProductStore) ListProducts(ctx context.Context, input application.Produ
 		out = append(out, view)
 	}
 	return out, nil
+}
+
+func (s *ProductStore) CountLowStock(ctx context.Context, shop uuid.UUID) (int64, error) {
+	return s.q.CountLowStockProducts(ctx, shop)
 }
 func (s *ProductStore) ListStockMovements(ctx context.Context, input application.StockMovementQuery) ([]domain.StockMovement, error) {
 	p := db.ListProductStockMovementsParams{ShopID: input.ShopID, ProductID: input.ProductID, PageLimit: int32(input.Limit)}

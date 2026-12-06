@@ -42,9 +42,11 @@ type TimeOffStore interface {
 	DeleteTimeOff(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error
 }
 type TimeOffTx struct {
-	Access StaffBookingAuthorizer
-	Shops  AgendaShopReader
-	Store  TimeOffStore
+	Access   StaffBookingAuthorizer
+	Shops    AgendaShopReader
+	Store    TimeOffStore
+	WaitList WaitListStore
+	Catalog  BookableCatalogReader
 }
 type TimeOffTransactor interface {
 	WithinTimeOffTx(context.Context, func(context.Context, TimeOffTx) error) error
@@ -104,6 +106,10 @@ func (uc *ManageTimeOff) List(ctx context.Context, scope StaffBookingScope) (Tim
 // The resource UUID is chosen once by the client. Repeating the same PUT recovers
 // an uncertain response without creating another block or changing an existing one.
 func (uc *ManageTimeOff) Save(ctx context.Context, scope StaffBookingScope, professional, id uuid.UUID, from, through string) (TimeOffBlock, error) {
+	return uc.SavePeriod(ctx, scope, professional, id, from, through, "", "")
+}
+
+func (uc *ManageTimeOff) SavePeriod(ctx context.Context, scope StaffBookingScope, professional, id uuid.UUID, from, through, starts, ends string) (TimeOffBlock, error) {
 	var out TimeOffBlock
 	if scope.UserID == uuid.Nil || scope.ShopID == uuid.Nil {
 		return out, ErrStaffBookingAccessDenied
@@ -132,6 +138,17 @@ func (uc *ManageTimeOff) Save(ctx context.Context, scope StaffBookingScope, prof
 		if err != nil {
 			return err
 		}
+		clockHours := starts != "" || ends != ""
+		if clockHours {
+			loc, _ := time.LoadLocation(shop.Timezone)
+			const layout = "2006-01-02 15:04"
+			first, e1 := time.ParseInLocation(layout, from+" "+starts, loc)
+			last, e2 := time.ParseInLocation(layout, through+" "+ends, loc)
+			if e1 != nil || e2 != nil || from != through || first.Format(layout) != from+" "+starts || last.Format(layout) != through+" "+ends || !last.After(first) {
+				return domain.ErrInvalidTimeOff
+			}
+			period = domain.Interval{StartsAt: first.UTC(), EndsAt: last.UTC()}
+		}
 		previous, found, err := tx.Store.FindTimeOff(ctx, scope.ShopID, professional, id)
 		if err != nil {
 			return err
@@ -145,7 +162,7 @@ func (uc *ManageTimeOff) Save(ctx context.Context, scope StaffBookingScope, prof
 		}
 		loc, _ := time.LoadLocation(shop.Timezone)
 		now := uc.clock.Now().In(loc)
-		if from < now.Format("2006-01-02") || through > now.AddDate(2, 0, 0).Format("2006-01-02") {
+		if from < now.Format("2006-01-02") || through > now.AddDate(2, 0, 0).Format("2006-01-02") || (clockHours && !period.EndsAt.After(now)) {
 			return domain.ErrInvalidTimeOff
 		}
 		out = TimeOffBlock{ID: id, ProfessionalID: professional, StartsAt: period.StartsAt, EndsAt: period.EndsAt}

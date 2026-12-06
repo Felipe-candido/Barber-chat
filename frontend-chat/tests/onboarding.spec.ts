@@ -3,6 +3,7 @@ import {
   createTestSession,
   installSupabaseSession,
   mockAdminAccess,
+  otherShop,
   testEmail,
   testPassword,
   testShop,
@@ -15,9 +16,9 @@ async function readySession(page: Page) {
   );
   return session;
 }
-async function fillShop(page: Page) {
+async function fillShop(page: Page, shopName = testShop.name) {
   await page.getByLabel("Seu nome", { exact: true }).fill("Felipe");
-  await page.getByLabel("Nome da barbearia").fill("Barbearia do Felipe");
+  await page.getByLabel("Nome da barbearia").fill(shopName);
   await page.getByLabel("CEP", { exact: true }).fill("01310-100");
   await page.getByLabel("Rua ou avenida").fill("Avenida Paulista");
   await page.getByLabel("Número", { exact: true }).fill("100");
@@ -289,6 +290,64 @@ test("uncertain registration survives reload and recovers identical body and key
   await expect(page.getByRole("heading", { name: "Sua barbearia está criada" })).toBeVisible();
   expect(attempts).toHaveLength(2);
   expect(attempts[1]).toEqual(attempts[0]);
+});
+
+test("owner adds and switches shops from settings with the same account", async ({ page }) => {
+  const session = await readySession(page);
+  const shops = [testShop];
+  await mockAdminAccess(page, shops);
+  await page.route("**/api/v1/admin/shops/*/settings", (route) =>
+    route.fulfill({
+      json: {
+        ...testShop,
+        timezone: "America/Sao_Paulo",
+        phone: "",
+        description: "",
+        version: 1,
+        address: null,
+      },
+    }),
+  );
+  await page.route("http://127.0.0.1:8080/api/v1/onboarding/shops", (route) => {
+    expect(route.request().headers().authorization).toBe("Bearer " + session.accessToken);
+    expect(route.request().headers()["idempotency-key"]).toMatch(/^[0-9a-f]{64}$/);
+    expect(route.request().postDataJSON()).toMatchObject({
+      display_name: "Felipe",
+      name: otherShop.name,
+      slug: otherShop.slug,
+    });
+    shops.push(otherShop);
+    return route.fulfill({ status: 201, json: { ...registered, ...otherShop } });
+  });
+
+  await page.goto("/admin");
+  await expect(page).toHaveURL(`/admin/${testShop.slug}`);
+  await expect(page.getByRole("link", { name: "Trocar barbearia" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Configurações", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("tab", { name: "Minhas barbearias" }).click();
+  await expect(page.getByText("Barbearia atual", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Abrir agenda de/ })).toHaveCount(0);
+  await page.getByRole("link", { name: "Cadastrar nova barbearia" }).click();
+  await expect(page.getByLabel("Seu nome", { exact: true })).toHaveValue("Felipe");
+  await fillShop(page, otherShop.name);
+  await page.getByRole("button", { name: "Cadastrar barbearia", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Sua barbearia está criada" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Abrir painel e cadastrar serviços" }),
+  ).toHaveAttribute("href", `/admin/${otherShop.slug}/servicos`);
+  await page.getByRole("link", { name: "Voltar para Minhas barbearias" }).click();
+  await expect(page.getByRole("tab", { name: "Minhas barbearias" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  );
+  await page.screenshot({ path: "test-results/my-shops-390.png", fullPage: true });
+  await page.getByRole("link", { name: `Abrir agenda de ${otherShop.name}` }).click();
+  await expect(page).toHaveURL(`/admin/${otherShop.slug}`);
+  await expect(page.locator(".topbar")).toContainText(otherShop.name);
 });
 
 test("occupied slug permits correction after a definite rejection", async ({ page }) => {

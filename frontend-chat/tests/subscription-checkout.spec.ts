@@ -262,12 +262,12 @@ test("dirty settings block Checkout; disabled billing and malicious URLs cannot 
   );
   await page.goto(path);
   await expect(start(page)).toBeEnabled();
-  await page.getByRole("tab", { name: "Barbearia" }).click();
+  await page.getByRole("tab", { name: /^Barbearia\b/ }).click();
   await page.getByLabel("Nome da barbearia", { exact: true }).fill("Rascunho mantido");
   await page.getByRole("tab", { name: "Assinatura", exact: true }).click();
   await expect(start(page)).toBeDisabled();
   expect(reads).toBe(0);
-  await page.getByRole("tab", { name: "Barbearia" }).click();
+  await page.getByRole("tab", { name: /^Barbearia\b/ }).click();
   await page.getByLabel("Nome da barbearia", { exact: true }).fill(testShop.name);
   await page.getByRole("tab", { name: "Assinatura", exact: true }).click();
   await start(page).click();

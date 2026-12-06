@@ -50,6 +50,7 @@ type lifecycleResponse struct {
 	ResultVersion    int64                    `json:"result_version"`
 	ServiceID        uuid.UUID                `json:"service_id"`
 	HasLinkedSales   bool                     `json:"has_linked_sales"`
+	HasServiceItems  bool                     `json:"has_service_items,omitempty"`
 	ScheduleEditable bool                     `json:"schedule_editable"`
 }
 
@@ -63,7 +64,7 @@ func lifecycleReceipt(out application.AppointmentLifecycleOutput) lifecycleRespo
 		}
 		history = append(history, statusEventResponse{e.Version, e.PreviousStatus, e.Status, e.Source, actor, e.Reason, e.OccurredAt})
 	}
-	return lifecycleResponse{Appointment: adminReceipt(out.Appointment), History: history, HistoryTruncated: out.HistoryTruncated, Replayed: out.Replayed, ResultVersion: out.ResultVersion, CompletionMode: out.CompletionMode, ServiceID: out.Appointment.ServiceID, HasLinkedSales: out.HasLinkedSales, ScheduleEditable: out.ScheduleEditable}
+	return lifecycleResponse{Appointment: adminReceipt(out.Appointment), History: history, HistoryTruncated: out.HistoryTruncated, Replayed: out.Replayed, ResultVersion: out.ResultVersion, CompletionMode: out.CompletionMode, ServiceID: out.Appointment.ServiceID, HasLinkedSales: out.HasLinkedSales, HasServiceItems: out.HasServiceItems, ScheduleEditable: out.ScheduleEditable}
 }
 func lifecycleScope(w http.ResponseWriter, r *http.Request) (application.LifecycleScope, uuid.UUID, bool) {
 	if r.URL.RawQuery != "" {
@@ -178,7 +179,7 @@ func (h *LifecycleHandler) fail(w http.ResponseWriter, r *http.Request, err erro
 	case errors.Is(err, domain.ErrAppointmentAlreadyInStatus):
 		response.Error(w, 409, "appointment_status_unchanged", "appointment already has this status")
 	case errors.Is(err, domain.ErrAppointmentTransitionTooEarly):
-		response.Error(w, 409, "appointment_transition_too_early", "completion requires reserved end; absence requires start")
+		response.Error(w, 409, "appointment_transition_too_early", "completion and absence require the scheduled start")
 	case errors.Is(err, application.ErrStatusCommandConflict):
 		response.Error(w, 409, "idempotency_conflict", "status key used with different input")
 	case errors.Is(err, application.ErrStatusCommandPending):

@@ -1,0 +1,179 @@
+paths:
+  appointmentCheckout:
+    parameters:
+      - {in: path, name: slug, required: true, schema: {type: string}}
+      - {in: path, name: appointmentID, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: readAppointmentCheckout
+      summary: Read the service, sales, receipts, refunds and balance
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Current checkout, including linked sale amounts and items}
+        '403': {description: Requires active owner or assigned barber}
+        '404': {description: Appointment unavailable for this shop}
+    post:
+      operationId: saveAppointmentCheckout
+      summary: Save the checkout and optionally complete the appointment
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: header, name: Idempotency-Key, required: true, schema: {type: string, pattern: '^[0-9a-f]{64}$'}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [appointment_version, price_version, revision, products_cents]
+              properties:
+                appointment_version: {type: integer, minimum: 1}
+                price_version: {type: integer, minimum: 0}
+                revision: {type: integer, minimum: 0}
+                products_cents: {type: integer, minimum: 0, description: Expected total of recorded linked sales}
+                discount_cents: {type: integer, minimum: 0, description: Additional service discount}
+                tip_cents: {type: integer, minimum: 0, description: Current total tip}
+                close: {type: boolean}
+                products:
+                  type: array
+                  maxItems: 25
+                  items:
+                    type: object
+                    required: [product_id, quantity, expected_unit_price_cents, expected_product_version]
+                    properties:
+                      product_id: {type: string, format: uuid}
+                      quantity: {type: integer, minimum: 1}
+                      expected_unit_price_cents: {type: integer, minimum: 1}
+                      expected_product_version: {type: integer, minimum: 1}
+                transfers:
+                  type: array
+                  maxItems: 12
+                  items:
+                    type: object
+                    required: [method, cents]
+                    properties:
+                      method: {type: string, enum: [pix, card, cash]}
+                      cents: {type: integer, minimum: 1}
+                      refund: {type: boolean}
+                      reason: {type: string, description: Required for refunds}
+      responses:
+        '200': {description: Updated checkout or recovery of a committed command}
+        '403': {description: Requires active owner or assigned barber}
+        '409': {description: Slot has not started or checkout, stock or price changed}
+        '422': {description: Invalid checkout or payment amount}
+  waitList:
+    parameters:
+      - {in: path, name: slug, required: true, schema: {type: string}}
+    get:
+      operationId: listBookingWaitEntries
+      summary: List up to 100 open wait entries visible to staff
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Open wait entries, oldest first}
+        '403': {description: Active shop membership required}
+    post:
+      operationId: createBookingWaitEntry
+      summary: Register a wait entry for an eligible professional and service
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, professional_id, service_id, first_name, last_name, phone]
+              properties:
+                id: {type: string, format: uuid}
+                professional_id: {type: string, format: uuid}
+                service_id: {type: string, format: uuid}
+                first_name: {type: string}
+                last_name: {type: string}
+                phone: {type: string}
+                preferred_date: {type: string, format: date}
+      responses:
+        '204': {description: Entry saved}
+        '409': {description: ID already belongs to a different entry}
+        '422': {description: Invalid entry}
+  waitEntry:
+    delete:
+      operationId: removeBookingWaitEntry
+      summary: Remove an entry from the open wait list
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: slug, required: true, schema: {type: string}}
+        - {in: path, name: waitID, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '204': {description: Entry removed or already closed}
+        '403': {description: Staff access to the professional required}
+        '409': {description: Entry unavailable}
+  rescheduleOptions:
+    post:
+      operationId: listPublicRescheduleSlots
+      summary: Find available replacement slots using the appointment code
+      parameters:
+        - {in: path, name: slug, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, date]
+              properties:
+                code: {type: string}
+                date: {type: string, format: date}
+      responses:
+        '200': {description: Shop timezone and slots for the current professional and service}
+        '404': {description: Appointment code unavailable in this shop}
+        '409': {description: Change window closed}
+  reschedule:
+    post:
+      operationId: reschedulePublicBooking
+      summary: Move the appointment without replacing its code
+      parameters:
+        - {in: path, name: slug, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, starts_at, version]
+              properties:
+                code: {type: string}
+                starts_at: {type: string, format: date-time}
+                version: {type: integer, minimum: 1}
+      responses:
+        '200': {description: Updated public receipt and appointment version}
+        '404': {description: Appointment code unavailable in this shop}
+        '409': {description: Slot unavailable, version conflict or change window closed}
+  importProducts:
+    post:
+      operationId: importInventoryProducts
+      summary: Import up to 100 new products with initial stock in one transaction
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: slug, required: true, schema: {type: string}}
+        - {in: header, name: Idempotency-Key, required: true, schema: {type: string, pattern: '^[0-9a-f]{64}$'}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [csv]
+              properties:
+                csv: {type: string, description: 'CSV header: nome;preco;quantidade;minimo;sku;codigo_de_barras;fornecedor;custo'}
+      responses:
+        '200': {description: Number of products imported}
+        '403': {description: Owner access required}
+        '409': {description: SKU or barcode already in use or key reused with different content}
+        '422': {description: Invalid file or product}
+  notificationDashboard:
+    get:
+      operationId: listShopNotificationDashboard
+      summary: List up to 50 pending or recently unsuccessful messages
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: slug, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Current message generation, schedule, status and bounded reason without recipient data}
+        '403': {description: Owner access required}

@@ -31,11 +31,12 @@ func NewCompletionSettingsHandler(manage *app.ManageCompletionSettings, timeout 
 }
 
 type completionSettingsResponse struct {
-	ShopID         uuid.UUID             `json:"shop_id"`
-	Mode           domain.CompletionMode `json:"mode"`
-	Version        int64                 `json:"version"`
-	AutomaticSince *time.Time            `json:"automatic_since"`
-	UpdatedAt      time.Time             `json:"updated_at"`
+	ShopID            uuid.UUID             `json:"shop_id"`
+	Mode              domain.CompletionMode `json:"mode"`
+	Version           int64                 `json:"version"`
+	AutomaticSince    *time.Time            `json:"automatic_since"`
+	UpdatedAt         time.Time             `json:"updated_at"`
+	CancellationHours int                   `json:"cancellation_hours"`
 }
 
 func (h *CompletionSettingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -59,8 +60,9 @@ func (h *CompletionSettingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 		out, err = h.manage.Read(ctx, scope)
 	case http.MethodPut:
 		var body *struct {
-			Mode    domain.CompletionMode `json:"mode"`
-			Version *int64                `json:"version"`
+			Mode              domain.CompletionMode `json:"mode"`
+			Version           *int64                `json:"version"`
+			CancellationHours *int                  `json:"cancellation_hours,omitempty"`
 		}
 		if !decode(w, r, &body) {
 			return
@@ -69,7 +71,7 @@ func (h *CompletionSettingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 			response.Error(w, 400, "invalid_body", "mode and version required")
 			return
 		}
-		out, err = h.manage.Save(ctx, scope, body.Mode, *body.Version)
+		out, err = h.manage.SavePolicy(ctx, scope, body.Mode, *body.Version, body.CancellationHours)
 	default:
 		w.Header().Set("Allow", "GET, PUT")
 		response.Error(w, 405, "method_not_allowed", "method not allowed")
@@ -94,5 +96,5 @@ func (h *CompletionSettingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 		at := out.AutomaticSince
 		since = &at
 	}
-	response.JSON(w, 200, completionSettingsResponse{ShopID: out.ShopID, Mode: out.Mode, Version: out.Version, AutomaticSince: since, UpdatedAt: out.UpdatedAt})
+	response.JSON(w, 200, completionSettingsResponse{ShopID: out.ShopID, Mode: out.Mode, Version: out.Version, AutomaticSince: since, UpdatedAt: out.UpdatedAt, CancellationHours: out.CancellationHours})
 }

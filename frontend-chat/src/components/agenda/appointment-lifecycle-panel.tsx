@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { errorMessage } from "@/lib/api/client";
+import { getCheckout, type Checkout } from "@/lib/api/checkout";
 import type { AdminAppointment } from "@/lib/api/agenda";
 import {
   adjustAppointmentPrice,
@@ -16,6 +17,7 @@ import { useFeedback } from "../feedback-provider";
 import { Alert, Button, SelectField, TextareaField } from "../ui";
 import { CommandFeedback, commerceTime, useCommerceScope } from "../commerce/shared";
 import { AppointmentDetails } from "./appointment-details";
+import { AppointmentCheckout, LinkedSales } from "./appointment-checkout";
 import { AppointmentEditForm } from "./appointment-edit-form";
 import { AppointmentPriceForm } from "./appointment-price-form";
 import { statusLabels } from "./appointment-status";
@@ -47,6 +49,11 @@ export function AppointmentLifecyclePanel({
   const [editingPrice, setEditingPrice] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [statusChoice, setStatusChoice] = useState("");
+  const [linkedSales, setLinkedSales] = useState<Checkout["sales"] | null>(null);
+  const [salesError, setSalesError] = useState("");
+  const [saleRevision, reloadSales] = useState(0);
   const command = useCommerceCommand(
     scope,
     "appointment:status:" + id,
@@ -54,6 +61,21 @@ export function AppointmentLifecyclePanel({
     (body, key, signal) => changeAppointmentStatus(scope, id, body, key, signal),
   );
   const draft = command.attempt ?? last;
+  const showSales = data?.has_linked_sales && statusChoice === "cancelled";
+  useEffect(() => {
+    if (!showSales) return;
+    const c = new AbortController();
+    setSalesError("");
+    setLinkedSales(null);
+    void getCheckout(scope, id, c.signal)
+      .then((out) => {
+        if (!c.signal.aborted) setLinkedSales(out.sales);
+      })
+      .catch((cause) => {
+        if (!c.signal.aborted) setSalesError(errorMessage(cause));
+      });
+    return () => c.abort();
+  }, [showSales, scope, id, saleRevision]);
   useEffect(() => {
     onBusyChange(command.busy || editBusy);
     return () => onBusyChange(false);
@@ -102,6 +124,20 @@ export function AppointmentLifecyclePanel({
     ["scheduled", "confirmed", "completed"].includes(data.appointment.status);
 
   const canEdit = !command.locked && data?.schedule_editable && !!data.service_id;
+  if (data && checkoutOpen) {
+    return (
+      <AppointmentCheckout
+        id={id}
+        timezone={timezone}
+        onClose={() => {
+          setCheckoutOpen(false);
+          reload();
+        }}
+        onSaved={() => reloadSales((v) => v + 1)}
+        onBusyChange={setEditBusy}
+      />
+    );
+  }
   if (data && canEdit && data.service_id && editingSchedule) {
     return (
       <AppointmentEditForm
@@ -157,6 +193,11 @@ export function AppointmentLifecyclePanel({
       <CommandFeedback command={command} onRetry={() => void save()} />
       {data && (
         <>
+          <div className={styles.actions}>
+            <Button disabled={command.locked} onClick={() => setCheckoutOpen(true)}>
+              Abrir comanda
+            </Button>
+          </div>
           <form
             className={styles.form}
             onSubmit={(event) => {
@@ -195,6 +236,7 @@ export function AppointmentLifecyclePanel({
                   label="Nova situação"
                   required
                   defaultValue={draft?.status ?? ""}
+                  onChange={(event) => setStatusChoice(event.target.value)}
                 >
                   <option value="" disabled>
                     Escolha o que aconteceu
@@ -227,12 +269,39 @@ export function AppointmentLifecyclePanel({
                 />
               </div>
             </fieldset>
+            {showSales &&
+              (linkedSales ? (
+                <>
+                  <p>
+                    As vendas e suas baixas no estoque ficam registradas. Abra cada venda para
+                    conferir os itens ou registrar uma devolução.
+                  </p>
+                  <LinkedSales
+                    sales={linkedSales}
+                    timezone={timezone}
+                    onUpdated={() => reloadSales((v) => v + 1)}
+                  />
+                </>
+              ) : salesError ? (
+                <Alert tone="warning">
+                  {salesError}{" "}
+                  <Button variant="quiet" onClick={() => reloadSales((v) => v + 1)}>
+                    Conferir vendas
+                  </Button>
+                </Alert>
+              ) : (
+                <p role="status">Conferindo vendas vinculadas…</p>
+              ))}
             <p className={styles.muted}>
-              Ausência pode ser registrada após o início; realizado, após o término reservado. Essa
-              alteração não registra pagamento nem anula vendas de produtos.
+              A partir do horário de início, você pode marcar ausência ou atendimento realizado. Os
+              recebimentos e as vendas ficam registrados na comanda.
             </p>
             <div className={styles.actions}>
-              <Button type="submit" disabled={command.locked || loading} loading={command.busy}>
+              <Button
+                type="submit"
+                disabled={command.locked || loading || (!!showSales && !linkedSales && !salesError)}
+                loading={command.busy}
+              >
                 Salvar situação
               </Button>
             </div>

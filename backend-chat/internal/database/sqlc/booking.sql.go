@@ -215,6 +215,57 @@ func (q *Queries) InsertAppointment(ctx context.Context, arg InsertAppointmentPa
 	return err
 }
 
+const insertBookingServiceItem = `-- name: InsertBookingServiceItem :exec
+INSERT INTO public.booking_service_items
+    (shop_id,appointment_id,position,service_id,service_name,duration_minutes,price_cents)
+VALUES ($1,$2,$3,$4,$5,$6,$7)
+`
+
+type InsertBookingServiceItemParams struct {
+	ShopID          uuid.UUID `json:"shop_id"`
+	AppointmentID   uuid.UUID `json:"appointment_id"`
+	Position        int32     `json:"position"`
+	ServiceID       uuid.UUID `json:"service_id"`
+	ServiceName     string    `json:"service_name"`
+	DurationMinutes int32     `json:"duration_minutes"`
+	PriceCents      int64     `json:"price_cents"`
+}
+
+func (q *Queries) InsertBookingServiceItem(ctx context.Context, arg InsertBookingServiceItemParams) error {
+	_, err := q.db.Exec(ctx, insertBookingServiceItem,
+		arg.ShopID,
+		arg.AppointmentID,
+		arg.Position,
+		arg.ServiceID,
+		arg.ServiceName,
+		arg.DurationMinutes,
+		arg.PriceCents,
+	)
+	return err
+}
+
+const insertWalkInAuthorization = `-- name: InsertWalkInAuthorization :exec
+INSERT INTO public.booking_walk_ins (shop_id,appointment_id,authorized_by,reason)
+VALUES ($1,$2,$3,$4)
+`
+
+type InsertWalkInAuthorizationParams struct {
+	ShopID        uuid.UUID `json:"shop_id"`
+	AppointmentID uuid.UUID `json:"appointment_id"`
+	AuthorizedBy  uuid.UUID `json:"authorized_by"`
+	Reason        string    `json:"reason"`
+}
+
+func (q *Queries) InsertWalkInAuthorization(ctx context.Context, arg InsertWalkInAuthorizationParams) error {
+	_, err := q.db.Exec(ctx, insertWalkInAuthorization,
+		arg.ShopID,
+		arg.AppointmentID,
+		arg.AuthorizedBy,
+		arg.Reason,
+	)
+	return err
+}
+
 const listBusyIntervals = `-- name: ListBusyIntervals :many
 SELECT a.starts_at, a.ends_at FROM appointments a
 WHERE a.shop_id = $1 AND a.professional_id = $2 AND a.status <> 'cancelled' AND a.starts_at < $4 AND a.ends_at > $3

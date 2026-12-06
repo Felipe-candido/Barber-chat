@@ -46,6 +46,7 @@ type AppointmentLifecycleOutput struct {
 	Replayed         bool
 	ResultVersion    int64
 	HasLinkedSales   bool
+	HasServiceItems  bool
 	ScheduleEditable bool
 }
 type AppointmentLifecycleAccess interface {
@@ -71,6 +72,8 @@ type AppointmentLifecycleTx struct {
 	Schedule  ScheduleGuard
 	Catalog   BookableCatalogReader
 	Reminders AppointmentReminderRescheduler
+	Checkout  AppointmentCheckoutStore
+	Products  CheckoutProducts
 }
 type AppointmentLifecycleTransactor interface {
 	WithinAppointmentLifecycleTx(context.Context, func(context.Context, AppointmentLifecycleTx) error) error

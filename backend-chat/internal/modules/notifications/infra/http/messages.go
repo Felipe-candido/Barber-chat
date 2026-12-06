@@ -11,6 +11,7 @@ import (
 	"github.com/Felipe-candido/Barber-chat/internal/httpapi/requestctx"
 	"github.com/Felipe-candido/Barber-chat/internal/httpapi/response"
 	app "github.com/Felipe-candido/Barber-chat/internal/modules/notifications/application"
+	"github.com/Felipe-candido/Barber-chat/internal/modules/notifications/domain"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
@@ -31,16 +32,17 @@ func NewMessageHandler(settings *app.ManageNotificationSettings, messages *app.M
 }
 
 type settingsJSON struct {
-	Enabled             bool   `json:"enabled"`
-	DeliveryMode        string `json:"delivery_mode"`
-	ReminderLeadMinutes int    `json:"reminder_lead_minutes"`
-	Version             int64  `json:"version"`
-	DeliveryAvailable   bool   `json:"delivery_available"`
-	AutomaticAvailable  bool   `json:"automatic_available"`
+	Enabled             bool                     `json:"enabled"`
+	DeliveryMode        string                   `json:"delivery_mode"`
+	ReminderLeadMinutes int                      `json:"reminder_lead_minutes"`
+	Version             int64                    `json:"version"`
+	DeliveryAvailable   bool                     `json:"delivery_available"`
+	AutomaticAvailable  bool                     `json:"automatic_available"`
+	Templates           *domain.MessageTemplates `json:"templates,omitempty"`
 }
 
 func settingsBody(s app.NotificationSettings) settingsJSON {
-	return settingsJSON{s.Enabled, s.DeliveryMode, s.ReminderLeadMinutes, s.Version, s.DeliveryAvailable, s.AutomaticAvailable}
+	return settingsJSON{s.Enabled, s.DeliveryMode, s.ReminderLeadMinutes, s.Version, s.DeliveryAvailable, s.AutomaticAvailable, s.Templates}
 }
 func (h *MessageHandler) Settings(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -57,25 +59,43 @@ func (h *MessageHandler) Settings(w http.ResponseWriter, r *http.Request) {
 		result, err = h.settings.Read(ctx, scope)
 	} else {
 		var body *struct {
-			Enabled             *bool  `json:"enabled"`
-			DeliveryMode        string `json:"delivery_mode"`
-			ReminderLeadMinutes int    `json:"reminder_lead_minutes"`
-			Version             *int64 `json:"version"`
+			Enabled             *bool                    `json:"enabled"`
+			DeliveryMode        string                   `json:"delivery_mode"`
+			ReminderLeadMinutes int                      `json:"reminder_lead_minutes"`
+			Version             *int64                   `json:"version"`
+			Templates           *domain.MessageTemplates `json:"templates"`
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 1024)
+		r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
 		d := json.NewDecoder(r.Body)
 		d.DisallowUnknownFields()
 		if d.Decode(&body) != nil || body == nil || body.Enabled == nil || body.Version == nil || d.Decode(new(any)) != io.EOF {
 			response.Error(w, 400, "invalid_body", "complete notification settings required")
 			return
 		}
-		result, err = h.settings.Save(ctx, scope, app.NotificationSettings{Enabled: *body.Enabled, DeliveryMode: body.DeliveryMode, ReminderLeadMinutes: body.ReminderLeadMinutes, Version: *body.Version})
+		result, err = h.settings.Save(ctx, scope, app.NotificationSettings{Enabled: *body.Enabled, DeliveryMode: body.DeliveryMode, ReminderLeadMinutes: body.ReminderLeadMinutes, Version: *body.Version, Templates: body.Templates})
 	}
 	if err != nil {
 		messageFailure(w, err)
 		return
 	}
 	response.JSON(w, 200, settingsBody(result))
+}
+
+func (h *MessageHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	scope, ok := connectionScope(r)
+	if !ok {
+		messageFailure(w, app.ErrDeliveryAccessDenied)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout)
+	defer cancel()
+	rows, err := h.settings.Dashboard(ctx, scope)
+	if err != nil {
+		messageFailure(w, err)
+		return
+	}
+	response.JSON(w, 200, rows)
 }
 func (h *MessageHandler) PublicOptions(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")

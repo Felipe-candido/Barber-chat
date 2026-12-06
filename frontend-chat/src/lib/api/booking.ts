@@ -12,6 +12,9 @@ export type Professionals = {
 export type Slot = { starts_at: string; ends_at: string };
 export type Availability = { shop_timezone: string; slots: Slot[] };
 export type BookingInput = {
+  additional_service_ids?: string[];
+  off_grid_reason?: string;
+  wait_id?: string;
   whatsapp_notifications?: boolean;
   service_id: string;
   professional_id: string;
@@ -38,7 +41,12 @@ export type BookingResult = {
   replayed: boolean;
   whatsapp?: { state: string };
 };
-export type AppointmentDetails = { appointment: Appointment; can_cancel: boolean };
+export type AppointmentDetails = {
+  appointment: Appointment;
+  can_cancel: boolean;
+  can_reschedule?: boolean;
+  version?: number;
+};
 
 function invalid(): never {
   throw new ApiError(
@@ -101,7 +109,45 @@ function appointment(value: unknown): Appointment {
 function details(value: unknown): AppointmentDetails {
   const item = record(value);
   if (typeof item.can_cancel !== "boolean") invalid();
-  return { appointment: appointment(item.appointment), can_cancel: item.can_cancel };
+  if (
+    (item.can_reschedule !== undefined && typeof item.can_reschedule !== "boolean") ||
+    (item.version !== undefined &&
+      (typeof item.version !== "number" || !Number.isSafeInteger(item.version) || item.version < 1))
+  )
+    invalid();
+  return {
+    appointment: appointment(item.appointment),
+    can_cancel: item.can_cancel,
+    can_reschedule: item.can_reschedule as boolean | undefined,
+    version: item.version as number | undefined,
+  };
+}
+export async function lookupRescheduleSlots(
+  slug: string,
+  code: string,
+  date: string,
+  signal?: AbortSignal,
+) {
+  return parseAvailability(
+    await requestJSON(base(slug) + "/appointments/reschedule-options", {
+      method: "POST",
+      body: { code, date },
+      signal,
+    }),
+  );
+}
+export async function rescheduleAppointment(
+  slug: string,
+  code: string,
+  starts_at: string,
+  version: number,
+) {
+  return details(
+    await requestJSON(base(slug) + "/appointments/reschedule", {
+      method: "POST",
+      body: { code, starts_at, version },
+    }),
+  );
 }
 function base(slug: string) {
   return "/api/v1/public/shops/" + shopPathSegment(slug);
@@ -160,12 +206,15 @@ export async function listAvailability(
   date: string,
   signal?: AbortSignal,
   staffUserID?: string,
+  desk?: { serviceIDs?: readonly string[]; offGrid?: boolean },
 ): Promise<Availability> {
   const query = new URLSearchParams({
     service_id: serviceId,
     professional_id: professionalId,
     date,
   });
+  for (const id of desk?.serviceIDs ?? []) query.append("additional_service_id", id);
+  if (desk?.offGrid) query.set("off_grid", "true");
   return parseAvailability(
     await requestJSON(
       (staffUserID === undefined

@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, CalendarDays, Eye, EyeOff, Scissors, Users } from "lucide-react";
 import { Alert, Brand, Button, Modal, TextField, buttonClasses } from "./ui";
-import { useFeedback } from "./feedback-provider";
 import { signInWithPassword } from "@/lib/supabase/auth";
 import { ApiError } from "@/lib/api/client";
 import { confirmationLinkError, readConfirmationCallback } from "@/lib/supabase/confirmation";
@@ -15,7 +14,6 @@ import { InstallAppButton } from "./pwa/install-app-button";
 
 export function LoginPage() {
   const router = useRouter();
-  const { notify } = useFeedback();
   const { refresh } = useAdminAccess();
   const [visible, setVisible] = useState(false);
   const [help, setHelp] = useState<"recovery" | "invitation" | null>(null);
@@ -49,10 +47,7 @@ export function LoginPage() {
             <br />
             Mais tempo para atender.
           </h2>
-          <p>
-            Agenda, serviços e equipe no mesmo lugar. Entre na sua conta e escolha a barbearia que
-            quer gerenciar.
-          </p>
+          <p>Agenda, serviços e equipe no mesmo lugar. Entre na sua conta para acessar o painel.</p>
           <ul className={styles.features}>
             <li>
               <CalendarDays size={20} aria-hidden="true" />
@@ -92,7 +87,6 @@ export function LoginPage() {
                 form.reset();
                 setVisible(false);
                 await refresh();
-                notify("Identidade validada. Escolha sua barbearia.");
                 router.replace("/admin");
               } catch (error) {
                 setCanCompleteSignup(error instanceof ApiError && error.status === 403);

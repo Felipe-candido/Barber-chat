@@ -92,6 +92,7 @@ func (s *LifecycleStore) ReadDetail(ctx context.Context, shopID, id uuid.UUID) (
 	out := application.AppointmentLifecycleOutput{Appointment: a, CompletionMode: domain.CompletionMode(r.CompletionMode), History: make([]application.StatusEvent, 0, len(rows)), ResultVersion: r.Version}
 	out.HasLinkedSales = r.HasLinkedSales
 	out.ScheduleEditable = r.ScheduleEditable
+	out.HasServiceItems = r.HasServiceItems
 	if len(rows) > 100 {
 		out.HistoryTruncated = true
 		rows = rows[:100]
@@ -114,7 +115,7 @@ func (s *LifecycleStore) AppendPriceAdjustment(ctx context.Context, scope applic
 func (s *LifecycleStore) SaveAppointmentSchedule(ctx context.Context, scope application.AppointmentEditScope, version int64, change application.AppointmentScheduleChange) error {
 	rows, err := s.q.UpdateAppointmentSchedule(ctx, db.UpdateAppointmentScheduleParams{
 		ID: scope.AppointmentID, ShopID: scope.ShopID, ExpectedVersion: version,
-		ScheduleEditorID: pgtype.UUID{Bytes: scope.ActorID, Valid: true},
+		ScheduleEditorID: pgtype.UUID{Bytes: scope.ActorID, Valid: scope.ActorID != uuid.Nil},
 		ServiceID:        change.ServiceID, ServiceName: change.Service.Name,
 		DurationMinutes: int32(change.Service.DurationMinutes), PriceCents: change.Service.PriceCents,
 		ProfessionalID: change.ProfessionalID, ProfessionalName: change.ProfessionalName,

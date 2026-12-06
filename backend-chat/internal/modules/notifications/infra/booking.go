@@ -21,7 +21,7 @@ func (p *BookingPlanner) Plan(ctx context.Context, input booking.BookingNotifica
 		CustomerID: a.CustomerID, ActorID: input.ActorID,
 		Preparation: app.PrepareBookingNotificationsInput{
 			ShopID: a.ShopID, AppointmentID: a.ID, ScheduleGeneration: 1, CreatedAt: a.CreatedAt,
-			PermissionGranted: input.WhatsAppNotifications,
+			PermissionGranted: input.WhatsAppNotifications, RetainForRescheduling: true,
 			Snapshot: app.BookingSnapshot{
 				ShopName: input.ShopName, ShopSlug: input.ShopSlug,
 				CustomerName:   strings.TrimSpace(input.Customer.FirstName + " " + input.Customer.LastName),

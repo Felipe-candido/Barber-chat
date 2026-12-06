@@ -449,6 +449,8 @@ components:
             properties:
               appointment: {$ref: '#/components/schemas/Receipt'}
               can_cancel: {type: boolean}
+              can_reschedule: {type: boolean}
+              version: {type: integer, minimum: 1}
     Conflict:
       description: slot_unavailable, idempotency_conflict, idempotency_expired or cancellation_closed
       content:

@@ -16,6 +16,7 @@ WHERE shop_id=sqlc.arg(shop_id) AND id=sqlc.arg(appointment_id) AND version=sqlc
 SELECT a.*,s.name AS shop_name,btrim(c.first_name||' '||c.last_name)::text AS customer_name,c.phone_e164,completion.mode AS completion_mode,
     COALESCE(price.price_cents,a.price_cents)::bigint AS service_price_cents, COALESCE(price.version,0)::bigint AS price_version,
     EXISTS(SELECT 1 FROM public.sales WHERE shop_id=a.shop_id AND appointment_id=a.id)::boolean AS has_linked_sales,
+    EXISTS(SELECT 1 FROM public.booking_service_items WHERE shop_id=a.shop_id AND appointment_id=a.id)::boolean AS has_service_items,
     (a.status IN ('scheduled','confirmed') AND a.starts_at>clock_timestamp())::boolean AS schedule_editable
 FROM public.appointments a JOIN public.shops s ON s.id=a.shop_id
 JOIN public.customers c ON c.shop_id=a.shop_id AND c.id=a.customer_id

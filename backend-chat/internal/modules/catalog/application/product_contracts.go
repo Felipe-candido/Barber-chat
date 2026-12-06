@@ -20,6 +20,8 @@ type CreateProductInput struct {
 	Name, Description                            string
 	PriceCents, InitialQuantity, MinimumQuantity int64
 	IdempotencyKey                               string
+	Inventory                                    domain.ProductInventory
+	BatchFingerprint                             string
 }
 
 type UpdateProductInput struct {
@@ -27,22 +29,27 @@ type UpdateProductInput struct {
 	ProductID       uuid.UUID
 	Details         domain.ProductDetails
 	ExpectedVersion int64
+	Inventory       *domain.ProductInventory
 }
 
 type ManualStockOperation string
 
 const (
-	StockReceive ManualStockOperation = "receipt"
-	StockAdjust  ManualStockOperation = "adjustment"
+	StockReceive     ManualStockOperation = "receipt"
+	StockAdjust      ManualStockOperation = "adjustment"
+	StockLoss        ManualStockOperation = "loss"
+	StockInternalUse ManualStockOperation = "internal_use"
+	StockCount       ManualStockOperation = "count"
 )
 
 // Signed delta: receipt > 0; adjustment != 0. Sale/reversal are server-only.
 type RecordStockInput struct {
-	Scope                  ProductScope
-	ProductID              uuid.UUID
-	Operation              ManualStockOperation
-	QuantityDelta          int64
-	Reason, IdempotencyKey string
+	Scope                                 ProductScope
+	ProductID                             uuid.UUID
+	Operation                             ManualStockOperation
+	QuantityDelta                         int64
+	Reason, IdempotencyKey                string
+	CountedQuantity, ExpectedStockVersion int64
 }
 
 type UpdateStockMinimumInput struct {
@@ -58,6 +65,7 @@ type ProductOutput struct {
 	Active                                        bool
 	QuantityOnHand, MinimumQuantity, StockVersion int64
 	CreatedAt, UpdatedAt                          time.Time
+	Inventory                                     domain.ProductInventory
 }
 
 type ProductCursor struct {
@@ -66,24 +74,27 @@ type ProductCursor struct {
 }
 
 type ProductListInput struct {
-	Scope           ProductScope
-	Search          string
-	IncludeInactive bool // Owner only; staff sees active products.
-	After           *ProductCursor
-	PageSize        int
+	Scope                    ProductScope
+	Search                   string
+	IncludeInactive          bool // Owner only; staff sees active products.
+	LowStockOnly, Management bool
+	After                    *ProductCursor
+	PageSize                 int
 }
 
 type ProductQuery struct {
 	ShopID          uuid.UUID
 	Search          string
 	IncludeInactive bool
+	LowStockOnly    bool
 	After           *ProductCursor
 	Limit           int // Bounded lookahead; filtering precedes pagination.
 }
 
 type ProductPage struct {
-	Items []ProductOutput
-	Next  *ProductCursor
+	Items         []ProductOutput
+	Next          *ProductCursor
+	LowStockCount int64
 }
 
 type StockMovementCursor struct {

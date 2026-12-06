@@ -15,7 +15,7 @@ npm.cmd run dev
 
 Configure NEXT_PUBLIC_API_BASE_URL com a URL HTTP da API, NEXT_PUBLIC_SUPABASE_URL com a URL do projeto Supabase e NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY com a chave pública/publishable. No backend, configure SUPABASE_URL para o mesmo projeto e FRONTEND_ORIGIN=http://127.0.0.1:3000. Não há slug fixo de ambiente.
 
-Abra [Login](http://127.0.0.1:3000/login). O formulário envia e-mail/senha diretamente ao Supabase, que persiste e renova a sessão no navegador. Depois, o frontend chama /api/v1/admin/me e /api/v1/admin/shops com o access token. O usuário escolhe uma unidade em /admin e entra em /admin/{slug}, na agenda. Leituras e escritas administrativas usam Bearer; nunca enviam senha à API Go. O catálogo público fica em /b/{slug}; /chat apenas orienta a obter o link da barbearia.
+Abra [Login](http://127.0.0.1:3000/login). O formulário envia e-mail/senha diretamente ao Supabase, que persiste e renova a sessão no navegador. Depois, o frontend chama /api/v1/admin/me e /api/v1/admin/shops com o access token. Com uma unidade, o painel abre diretamente a agenda em /admin/{slug}. Com várias, /admin mostra a seleção. Leituras e escritas administrativas usam Bearer e a senha fica com o Supabase. O catálogo público fica em /b/{slug}. A rota /chat orienta a obter o link da barbearia.
 
 Variáveis `NEXT_PUBLIC_*` são incorporadas ao JavaScript do navegador. A URL e a chave publishable do Supabase são públicas por design; nunca coloque `service_role`, chave `sb_secret_*`, `DATABASE_URL` ou senha de banco no frontend. Reinicie `npm.cmd run dev` depois de alterar `.env.local`.
 
@@ -90,6 +90,9 @@ preservam o aviso de conferir os dados antes de reenviar, evitando duplicidade.
 Avisos sobre cartões em pagamentos de demonstração permanecem quando aplicáveis.
 
 O menu usa Agenda, Serviços, Produtos, Vendas, Relatórios, Clientes, Equipe,
-Acessos da equipe e Configurações. Ao escolher uma barbearia, o painel abre sua
-agenda. Serviços podem ser cadastrados, editados e excluídos pelo proprietário;
-a exclusão mantém os atendimentos já registrados.
+Acessos da equipe e Configurações. O painel abre a agenda diretamente quando a
+conta tem acesso a uma só barbearia. Com mais de uma, o usuário escolhe a unidade.
+Em **Configurações → Minhas barbearias**, o proprietário pode cadastrar outra
+unidade na mesma conta ou abrir a agenda de outra barbearia à qual tem acesso.
+Serviços podem ser cadastrados, editados e excluídos pelo proprietário. A exclusão
+mantém os atendimentos já registrados.

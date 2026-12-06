@@ -58,12 +58,19 @@ const messages: Record<string, string> = {
     "Este atendimento já começou ou foi encerrado. Confira a situação na agenda.",
   appointment_edit_has_sales:
     "Este atendimento tem uma venda vinculada. Você pode mudar o serviço ou o horário com o mesmo barbeiro.",
+  appointment_edit_has_services:
+    "Altere a data ou o horário mantendo os serviços e o barbeiro desta reserva.",
   appointment_edit_unavailable:
     "Não conseguimos confirmar os dados do agendamento. Tente novamente ou consulte os detalhes.",
   appointment_status_unchanged:
     "O atendimento já está nessa situação. Atualize os detalhes antes de corrigir.",
   appointment_transition_too_early:
-    "Ausência só pode ser registrada após o início. Marcar como realizado exige que o horário reservado tenha terminado.",
+    "Aguarde o horário de início para registrar ausência ou atendimento realizado.",
+  invalid_checkout: "Confira o desconto, o saldo e os valores de recebimento ou devolução.",
+  checkout_changed: "A comanda mudou. Confira os valores e os produtos antes de salvar novamente.",
+  wait_list_changed:
+    "Este contato saiu da lista ou os dados mudaram. Atualize a lista antes de continuar.",
+  product_code_in_use: "Este SKU ou código de barras já pertence a outro produto.",
   appointment_interval_conflict:
     "Outro agendamento ocupa esse intervalo. A situação não foi alterada; confira a agenda.",
   appointment_command_pending:

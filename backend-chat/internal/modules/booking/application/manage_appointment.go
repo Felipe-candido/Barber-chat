@@ -61,7 +61,15 @@ func (uc *ManageAppointment) execute(ctx context.Context, input AppointmentCodeI
 			if appointment.ProfessionalID != professional {
 				return domain.ErrAppointmentVersionConflict
 			}
-			updated, err := appointment.Cancel(uc.clock.Now())
+			now := uc.clock.Now()
+			allowed, err := customerMayChange(ctx, tx.Policy, appointment, now)
+			if err != nil {
+				return err
+			}
+			if !allowed && appointment.Status != domain.StatusCancelled {
+				return domain.ErrCancellationClosed
+			}
+			updated, err := appointment.Cancel(now)
 			if err != nil {
 				return err
 			}
@@ -72,7 +80,11 @@ func (uc *ManageAppointment) execute(ctx context.Context, input AppointmentCodeI
 			}
 			appointment = updated
 		}
-		output = AppointmentDetails{Appointment: receiptOf(appointment, shop.Name), CanCancel: appointment.CanCancel(uc.clock.Now())}
+		allowed, err := customerMayChange(ctx, tx.Policy, appointment, uc.clock.Now())
+		if err != nil {
+			return err
+		}
+		output = AppointmentDetails{Appointment: receiptOf(appointment, shop.Name), CanCancel: allowed, CanReschedule: allowed, Version: appointment.Version, ShopID: shop.ShopID}
 		return nil
 	})
 	if err != nil {

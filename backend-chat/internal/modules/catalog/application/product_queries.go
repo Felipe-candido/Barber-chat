@@ -40,7 +40,7 @@ func (uc *ProductQueries) List(ctx context.Context, input ProductListInput) (Pro
 	}
 	out := ProductPage{Items: []ProductOutput{}}
 	err = uc.tx.WithinProductTx(ctx, func(ctx context.Context, tx ProductTx) error {
-		if input.IncludeInactive {
+		if input.IncludeInactive || input.Management {
 			err = tx.Access.RequireProductOwner(ctx, input.Scope)
 		} else {
 			err = tx.Access.RequireProductStaff(ctx, input.Scope)
@@ -48,13 +48,23 @@ func (uc *ProductQueries) List(ctx context.Context, input ProductListInput) (Pro
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Reader.ListProducts(ctx, ProductQuery{ShopID: input.Scope.ShopID, Search: search, IncludeInactive: input.IncludeInactive, After: input.After, Limit: size + 1})
+		rows, err := tx.Reader.ListProducts(ctx, ProductQuery{ShopID: input.Scope.ShopID, Search: search, IncludeInactive: input.IncludeInactive, After: input.After, Limit: size + 1, LowStockOnly: input.LowStockOnly})
 		if err != nil {
 			return err
 		}
-		for _, row := range rows {
+		for i, row := range rows {
 			if row.ShopID != input.Scope.ShopID || row.ID == uuid.Nil || (!input.IncludeInactive && !row.Active) {
 				return ErrInconsistentProductData
+			}
+			if !input.Management {
+				rows[i].Inventory.CostCents = 0
+				rows[i].Inventory.Supplier = ""
+			}
+		}
+		if input.Management {
+			out.LowStockCount, err = tx.Reader.CountLowStock(ctx, input.Scope.ShopID)
+			if err != nil {
+				return err
 			}
 		}
 		if len(rows) > size {

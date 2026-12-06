@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"math"
+	"time"
 
 	"github.com/Felipe-candido/Barber-chat/internal/modules/notifications/domain"
+	"github.com/google/uuid"
 )
 
 var ErrInvalidNotificationSettings = errors.New("invalid notification settings")
@@ -21,6 +23,20 @@ type NotificationSettings struct {
 	ReminderLeadMinutes                   int
 	Version                               int64
 	DeliveryAvailable, AutomaticAvailable bool
+	Templates                             *domain.MessageTemplates
+}
+
+type NotificationDashboardRow struct {
+	AppointmentID uuid.UUID `json:"appointment_id"`
+	Kind          string    `json:"kind"`
+	DueAt         time.Time `json:"due_at"`
+	Mode          string    `json:"mode"`
+	Status        string    `json:"status"`
+	Reason        string    `json:"reason,omitempty"`
+}
+
+type NotificationDashboardStore interface {
+	Dashboard(context.Context, ConnectionScope) ([]NotificationDashboardRow, error)
 }
 type NotificationSettingsStore interface {
 	Read(context.Context, ConnectionScope) (NotificationSettings, error)
@@ -34,6 +50,13 @@ type ManageNotificationSettings struct {
 
 func NewManageNotificationSettings(store NotificationSettingsStore, available, automatic bool) *ManageNotificationSettings {
 	return &ManageNotificationSettings{store, available, automatic}
+}
+func (u *ManageNotificationSettings) Dashboard(ctx context.Context, scope ConnectionScope) ([]NotificationDashboardRow, error) {
+	store, ok := u.store.(NotificationDashboardStore)
+	if !ok {
+		return nil, ErrDeliveryNotConfigured
+	}
+	return store.Dashboard(ctx, scope)
 }
 func (u *ManageNotificationSettings) Read(ctx context.Context, s ConnectionScope) (NotificationSettings, error) {
 	r, err := u.store.Read(ctx, s)
@@ -57,6 +80,12 @@ func (u *ManageNotificationSettings) Save(ctx context.Context, s ConnectionScope
 		return NotificationSettings{}, ErrDeliveryNotConfigured
 	}
 	if input.Enabled && input.DeliveryMode == "automatic" && !current.AutomaticAvailable {
+		return NotificationSettings{}, ErrInvalidNotificationSettings
+	}
+	if input.Templates == nil {
+		input.Templates = current.Templates
+	}
+	if input.Templates != nil && !input.Templates.Valid() {
 		return NotificationSettings{}, ErrInvalidNotificationSettings
 	}
 	r, err := u.store.Save(ctx, s, input)

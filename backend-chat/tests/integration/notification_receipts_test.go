@@ -77,8 +77,11 @@ func TestNotificationPayloadRetention(t *testing.T) {
 	// Both intervals are calculated before encryption; changing a stored expiry
 	// after encryption would invalidate the authenticated scope.
 	n.exec(t, "UPDATE shop_notification_settings SET reminder_lead_minutes=10080 WHERE shop_id=$1", n.shop)
-	n.configure(true, false, booking.ClockFunc(func() time.Time { return time.Now().Add(-3 * time.Hour) }))
-	saved := n.reserve(t, true, bookingKey())
+	n.start = n.start.AddDate(0, 0, -2)
+	n.configure(true, false, booking.ClockFunc(func() time.Time { return n.start.Add(-3 * time.Hour) }))
+	body := n.body(n.start, n.service)
+	body["whatsapp_notifications"] = true
+	saved := bookingResult(t, n.request("POST", "/appointments", body, bookingKey()), 201)
 	fresh := newDeliveryFixtureMode(t, "request")
 	store := notificationspg.NewDispatchStore(n.pool)
 	if err := store.Maintenance(n.ctx); err != nil {

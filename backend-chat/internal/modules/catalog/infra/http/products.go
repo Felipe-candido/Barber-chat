@@ -42,24 +42,29 @@ func NewProductHandler(commands *application.ProductCommands, queries *applicati
 }
 
 type productResponse struct {
-	ID              uuid.UUID `json:"id"`
-	ShopID          uuid.UUID `json:"shop_id"`
-	Name            string    `json:"name"`
-	Description     string    `json:"description"`
-	PriceCents      int64     `json:"price_cents"`
-	Currency        string    `json:"currency"`
-	Active          bool      `json:"active"`
-	Version         int64     `json:"version"`
-	QuantityOnHand  int64     `json:"quantity_on_hand"`
-	MinimumQuantity int64     `json:"minimum_quantity"`
-	StockVersion    int64     `json:"stock_version"`
-	LowStock        bool      `json:"low_stock"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID              uuid.UUID                `json:"id"`
+	ShopID          uuid.UUID                `json:"shop_id"`
+	Name            string                   `json:"name"`
+	Description     string                   `json:"description"`
+	PriceCents      int64                    `json:"price_cents"`
+	Currency        string                   `json:"currency"`
+	Active          bool                     `json:"active"`
+	Version         int64                    `json:"version"`
+	QuantityOnHand  int64                    `json:"quantity_on_hand"`
+	MinimumQuantity int64                    `json:"minimum_quantity"`
+	StockVersion    int64                    `json:"stock_version"`
+	LowStock        bool                     `json:"low_stock"`
+	CreatedAt       time.Time                `json:"created_at"`
+	UpdatedAt       time.Time                `json:"updated_at"`
+	Inventory       *domain.ProductInventory `json:"inventory,omitempty"`
 }
 
 func productResponseOf(p application.ProductOutput) productResponse {
-	return productResponse{p.ID, p.ShopID, p.Name, p.Description, p.PriceCents, p.Currency, p.Active, p.Version, p.QuantityOnHand, p.MinimumQuantity, p.StockVersion, p.QuantityOnHand <= p.MinimumQuantity, p.CreatedAt, p.UpdatedAt}
+	var inventory *domain.ProductInventory
+	if p.Inventory != (domain.ProductInventory{}) {
+		inventory = &p.Inventory
+	}
+	return productResponse{p.ID, p.ShopID, p.Name, p.Description, p.PriceCents, p.Currency, p.Active, p.Version, p.QuantityOnHand, p.MinimumQuantity, p.StockVersion, p.QuantityOnHand <= p.MinimumQuantity, p.CreatedAt, p.UpdatedAt, inventory}
 }
 
 func productRequestScope(w http.ResponseWriter, r *http.Request) (application.ProductScope, bool) {
@@ -72,12 +77,15 @@ func productRequestScope(w http.ResponseWriter, r *http.Request) (application.Pr
 	return application.ProductScope{ActorID: actor.UserID, ShopID: scope.ShopID}, true
 }
 func decodeProductBody(w http.ResponseWriter, r *http.Request, target any) bool {
+	return decodeProductJSON(w, r, target, 8<<10)
+}
+func decodeProductJSON(w http.ResponseWriter, r *http.Request, target any, max int64) bool {
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" {
 		response.Error(w, 415, "unsupported_media_type", "application/json is required")
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, max)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	err = decoder.Decode(target)
@@ -112,11 +120,12 @@ func (h *ProductHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body *struct {
-		Name            string `json:"name"`
-		Description     string `json:"description"`
-		PriceCents      *int64 `json:"price_cents"`
-		InitialQuantity *int64 `json:"initial_quantity"`
-		MinimumQuantity *int64 `json:"minimum_quantity"`
+		Name            string                  `json:"name"`
+		Description     string                  `json:"description"`
+		PriceCents      *int64                  `json:"price_cents"`
+		InitialQuantity *int64                  `json:"initial_quantity"`
+		MinimumQuantity *int64                  `json:"minimum_quantity"`
+		Inventory       domain.ProductInventory `json:"inventory,omitempty"`
 	}
 	if !decodeProductBody(w, r, &body) {
 		return
@@ -127,7 +136,7 @@ func (h *ProductHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), h.timeout)
 	defer cancel()
-	out, err := h.commands.Create(ctx, application.CreateProductInput{Scope: scope, Name: body.Name, Description: body.Description, PriceCents: *body.PriceCents, InitialQuantity: *body.InitialQuantity, MinimumQuantity: *body.MinimumQuantity, IdempotencyKey: r.Header.Get("Idempotency-Key")})
+	out, err := h.commands.Create(ctx, application.CreateProductInput{Scope: scope, Name: body.Name, Description: body.Description, PriceCents: *body.PriceCents, InitialQuantity: *body.InitialQuantity, MinimumQuantity: *body.MinimumQuantity, IdempotencyKey: r.Header.Get("Idempotency-Key"), Inventory: body.Inventory})
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -144,20 +153,36 @@ func (h *ProductHandler) RecordStock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body *struct {
-		Operation     application.ManualStockOperation `json:"operation"`
-		QuantityDelta *int64                           `json:"quantity_delta"`
-		Reason        string                           `json:"reason"`
+		Operation            application.ManualStockOperation `json:"operation"`
+		QuantityDelta        *int64                           `json:"quantity_delta"`
+		Reason               string                           `json:"reason"`
+		CountedQuantity      *int64                           `json:"counted_quantity,omitempty"`
+		ExpectedStockVersion int64                            `json:"expected_stock_version,omitempty"`
 	}
 	if !decodeProductBody(w, r, &body) {
 		return
 	}
-	if body == nil || body.QuantityDelta == nil {
-		response.Error(w, 400, "invalid_body", "quantity_delta is required")
+	if body == nil {
+		response.Error(w, 400, "invalid_body", "stock operation required")
 		return
+	}
+	var delta, counted int64
+	if body.Operation == application.StockCount {
+		if body.CountedQuantity == nil {
+			response.Error(w, 400, "invalid_body", "counted_quantity is required")
+			return
+		}
+		counted = *body.CountedQuantity
+	} else {
+		if body.QuantityDelta == nil {
+			response.Error(w, 400, "invalid_body", "quantity_delta is required")
+			return
+		}
+		delta = *body.QuantityDelta
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), h.timeout)
 	defer cancel()
-	out, err := h.commands.RecordStock(ctx, application.RecordStockInput{Scope: scope, ProductID: id, Operation: body.Operation, QuantityDelta: *body.QuantityDelta, Reason: body.Reason, IdempotencyKey: r.Header.Get("Idempotency-Key")})
+	out, err := h.commands.RecordStock(ctx, application.RecordStockInput{Scope: scope, ProductID: id, Operation: body.Operation, QuantityDelta: delta, Reason: body.Reason, IdempotencyKey: r.Header.Get("Idempotency-Key"), CountedQuantity: counted, ExpectedStockVersion: body.ExpectedStockVersion})
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -190,11 +215,12 @@ func (h *ProductHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body *struct {
-		Name            *string `json:"name"`
-		Description     *string `json:"description"`
-		PriceCents      *int64  `json:"price_cents"`
-		Active          *bool   `json:"active"`
-		ExpectedVersion *int64  `json:"expected_version"`
+		Name            *string                  `json:"name"`
+		Description     *string                  `json:"description"`
+		PriceCents      *int64                   `json:"price_cents"`
+		Active          *bool                    `json:"active"`
+		ExpectedVersion *int64                   `json:"expected_version"`
+		Inventory       *domain.ProductInventory `json:"inventory,omitempty"`
 	}
 	if !decodeProductBody(w, r, &body) {
 		return
@@ -205,7 +231,7 @@ func (h *ProductHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), h.timeout)
 	defer cancel()
-	out, err := h.commands.Update(ctx, application.UpdateProductInput{Scope: scope, ProductID: id, Details: domain.ProductDetails{Name: *body.Name, Description: *body.Description, PriceCents: *body.PriceCents, Active: *body.Active}, ExpectedVersion: *body.ExpectedVersion})
+	out, err := h.commands.Update(ctx, application.UpdateProductInput{Scope: scope, ProductID: id, Details: domain.ProductDetails{Name: *body.Name, Description: *body.Description, PriceCents: *body.PriceCents, Active: *body.Active}, ExpectedVersion: *body.ExpectedVersion, Inventory: body.Inventory})
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -311,11 +337,14 @@ func (h *ProductHandler) List(w http.ResponseWriter, r *http.Request) {
 		inactive = raw == "true"
 	}
 	search := strings.TrimSpace(q.Get("search"))
+	lowStock := q.Get("low_stock") == "true"
+	management := q.Get("management") == "true"
 	binding := productCursorBinding(scope, "products", struct {
-		Search   string
-		Inactive bool
-	}{search, inactive})
-	input := application.ProductListInput{Scope: scope, Search: search, IncludeInactive: inactive, PageSize: limit}
+		Search               string
+		Inactive             bool
+		LowStock, Management bool
+	}{search, inactive, lowStock, management})
+	input := application.ProductListInput{Scope: scope, Search: search, IncludeInactive: inactive, PageSize: limit, LowStockOnly: lowStock, Management: management}
 	if raw := q.Get("cursor"); raw != "" {
 		c, err := decodeProductCursor(raw, binding)
 		if err != nil {
@@ -341,9 +370,10 @@ func (h *ProductHandler) List(w http.ResponseWriter, r *http.Request) {
 		next = &c
 	}
 	response.JSON(w, 200, struct {
-		Items []productResponse `json:"items"`
-		Next  *string           `json:"next_cursor"`
-	}{items, next})
+		Items         []productResponse `json:"items"`
+		Next          *string           `json:"next_cursor"`
+		LowStockCount int64             `json:"low_stock_count,omitempty"`
+	}{items, next, page.LowStockCount})
 }
 
 type stockMovementResponse struct {
@@ -431,6 +461,8 @@ func (h *ProductHandler) fail(w http.ResponseWriter, r *http.Request, err error)
 		response.Error(w, 409, "insufficient_stock", "not enough product units")
 	case errors.Is(err, domain.ErrStockLimitExceeded):
 		response.Error(w, 409, "stock_limit_exceeded", "stock quantity exceeds its limit")
+	case errors.Is(err, application.ErrProductCodeInUse):
+		response.Error(w, 409, "product_code_in_use", "SKU or barcode already belongs to another product")
 	case errors.Is(err, domain.ErrProductVersionConflict), errors.Is(err, domain.ErrStockVersionConflict):
 		response.Error(w, 409, "product_version_conflict", "reload product and review the current version")
 	case errors.Is(err, application.ErrProductCommandConflict):

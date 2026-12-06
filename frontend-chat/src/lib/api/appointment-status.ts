@@ -30,6 +30,7 @@ export type AppointmentStatusDetail = {
   service_id?: string;
   schedule_editable?: boolean;
   has_linked_sales?: boolean;
+  has_service_items?: boolean;
   appointment: AdminAppointment & AppointmentMetadata;
   history: AppointmentStatusEvent[];
   history_truncated: boolean;
@@ -73,6 +74,7 @@ function parse(value: unknown, id: string): AppointmentStatusDetail {
     (v.service_id !== undefined && !isID(v.service_id)) ||
     (v.schedule_editable !== undefined && typeof v.schedule_editable !== "boolean") ||
     (v.has_linked_sales !== undefined && typeof v.has_linked_sales !== "boolean") ||
+    (v.has_service_items !== undefined && typeof v.has_service_items !== "boolean") ||
     (v.completion_mode !== undefined && !["automatic", "manual"].includes(v.completion_mode)) ||
     !Array.isArray(v.history) ||
     v.history.length > 100 ||

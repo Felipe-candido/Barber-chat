@@ -73,7 +73,11 @@ export function BookingForm({
       {flow.error && <Alert tone="error">{flow.error}</Alert>}
       {flow.notice && <Alert>{flow.notice}</Alert>}
       {flow.step === "schedule" && (
-        <ScheduleStep flow={flow} fixedProfessional={!!staff?.professionalID} onBack={onBack} />
+        <ScheduleStep
+          flow={flow}
+          fixedProfessional={!!(staff?.professionalID || staff?.waiting?.professional_id)}
+          onBack={onBack}
+        />
       )}
       {flow.slot && zone && flow.step === "contact" && <ContactStep flow={flow} zone={zone} />}
       {flow.slot && zone && flow.step === "review" && <ReviewStep flow={flow} zone={zone} />}

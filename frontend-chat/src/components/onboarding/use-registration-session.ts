@@ -6,7 +6,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { clearRegistrationAttempt } from "@/lib/onboarding";
 import { confirmationLinkError, readConfirmationCallback } from "@/lib/supabase/confirmation";
 
-export function useRegistrationSession() {
+export function useRegistrationSession(checkConfirmation = true) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -20,7 +20,7 @@ export function useRegistrationSession() {
     setUser(null);
     void (async () => {
       try {
-        callback.current ??= readConfirmationCallback();
+        if (checkConfirmation) callback.current ??= readConfirmationCallback();
         const initialCallback = callback.current;
         const client = getSupabaseBrowserClient();
         // detectSessionInUrl performs a single PKCE exchange during SDK init.
@@ -28,19 +28,20 @@ export function useRegistrationSession() {
         const params = new URLSearchParams(window.location.search);
         // The SDK may already have removed `code`. This page has no supported
         // query/hash options, including arbitrary `next` redirect targets.
-        if (window.location.search || window.location.hash)
+        if (checkConfirmation && (window.location.search || window.location.hash))
           window.history.replaceState(window.history.state, "", "/cadastro/barbearia");
         const session = await client.auth.getSession();
         // A remaining code was not consumed (for example, a missing verifier).
         // A cached initialization error must not reject a later explicit login.
         if (
-          initialCallback.hasError ||
-          params.has("code") ||
-          params.has("error") ||
-          (initialized.error && (initialCallback.present || !session.data.session))
+          checkConfirmation &&
+          (initialCallback?.hasError ||
+            params.has("code") ||
+            params.has("error") ||
+            (initialized.error && (initialCallback?.present || !session.data.session)))
         )
           throw new Error(
-            confirmationLinkError(initialCallback.errorCode || initialized.error?.code),
+            confirmationLinkError(initialCallback?.errorCode || initialized.error?.code),
           );
         if (session.error)
           throw new Error("Não foi possível restaurar sua sessão. Entre novamente.");
@@ -75,6 +76,6 @@ export function useRegistrationSession() {
       cancelled = true;
       unsubscribe?.();
     };
-  }, [revision]);
+  }, [checkConfirmation, revision]);
   return { user, loading, error, retry: () => setRevision((value) => value + 1) };
 }
