@@ -7,14 +7,16 @@ on:
       - "infra/**"
     paths:
       - "backend-chat/**"
-      - ".github/workflows/backend-ci.yml"
+      - "infra/**"
+      - ".github/workflows/**"
 
   pull_request:
     branches:
       - main
     paths:
       - "backend-chat/**"
-      - ".github/workflows/backend-ci.yml"
+      - "infra/**"
+      - ".github/workflows/**"
 
 permissions:
   contents: read
