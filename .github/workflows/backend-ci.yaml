@@ -1,0 +1,50 @@
+name: Backend CI
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate Go Backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: backend-chat
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: backend-chat/go.mod
+          cache: true
+          cache-dependency-path: backend-chat/go.sum
+
+      - name: Verify dependencies
+        run: go mod verify
+
+      - name: Static analysis
+        run: go vet ./...
+
+      - name: Unit tests
+        run: go test -count=1 ./internal/...
+
+      - name: Architecture tests
+        run: go test -count=1 ./tests/architecture/...
