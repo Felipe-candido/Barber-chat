@@ -70,6 +70,7 @@ jobs:
           target: app
           platforms: linux/amd64
           push: false
+          load: true
           tags: barberchat/backend:sha-${{ github.sha }}
           cache-from: type=gha,scope=backend
           cache-to: type=gha,scope=backend,mode=max
@@ -82,7 +83,27 @@ jobs:
           target: migrate
           platforms: linux/amd64
           push: false
+          load: true
           tags: barberchat/migrations:sha-${{ github.sha }}
           cache-from: type=gha,scope=migrations
           cache-to: type=gha,scope=migrations,mode=max
   
+      - name: Scan backend image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: barberchat/backend:sha-${{ github.sha }}
+          format: table
+          exit-code: '0'
+          severity: 'HIGH,CRITICAL'
+          scanners: vuln
+          ignore-unfixed: false
+
+      - name: Scan migrations image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: barberchat/migrations:sha-${{ github.sha }}
+          format: table
+          exit-code: '0'
+          severity: 'HIGH,CRITICAL'
+          scanners: vuln
+          ignore-unfixed: false
