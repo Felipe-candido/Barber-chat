@@ -89,7 +89,7 @@ jobs:
           cache-to: type=gha,scope=migrations,mode=max
   
       - name: Scan backend image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: barberchat/backend:sha-${{ github.sha }}
           format: table
@@ -99,7 +99,7 @@ jobs:
           ignore-unfixed: false
 
       - name: Scan migrations image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: barberchat/migrations:sha-${{ github.sha }}
           format: table
@@ -107,3 +107,4 @@ jobs:
           severity: 'HIGH,CRITICAL'
           scanners: vuln
           ignore-unfixed: false
+          skip-setup-trivy: true
