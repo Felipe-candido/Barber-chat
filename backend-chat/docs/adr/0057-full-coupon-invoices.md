@@ -16,3 +16,7 @@
 
 - Descontos parciais já eram aceitos, porque continuam com pagamento confirmado. Agora o cupom de 100% "forever" mantém a barbearia ativa sem cobrança e sem reembolso manual.
 - Relatórios de receita que somarem `amount_paid` contam essas faturas como zero.
+
+## Adendo: fim antecipado do teste
+
+Encerrar o teste antes da hora pelo Dashboard gera uma fatura `subscription_update` que abre o primeiro período pago. Por isso `subscription_update` também conta como cobertura. As outras exigências continuam valendo: uma linha só, sem proração, do price congelado, paga ou zerada por cupom. Faturas de mudança de plano com proração continuam recusadas.
