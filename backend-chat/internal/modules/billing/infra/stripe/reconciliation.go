@@ -60,7 +60,13 @@ type invoiceJSON struct {
 	AmountRemaining  int64  `json:"amount_remaining"`
 	PostCredits      int64  `json:"post_payment_credit_notes_amount"`
 	PreCredits       int64  `json:"pre_payment_credit_notes_amount"`
-	Parent           struct {
+	Total            *int64 `json:"total"`
+	StartingBalance  int64  `json:"starting_balance"`
+	TotalDiscounts   []struct {
+		Amount   int64  `json:"amount"`
+		Discount string `json:"discount"`
+	} `json:"total_discount_amounts"`
+	Parent struct {
 		Type                string `json:"type"`
 		SubscriptionDetails struct {
 			Subscription string `json:"subscription"`
@@ -292,10 +298,32 @@ func trialWindow(sub subscriptionJSON) domain.Coverage {
 	return domain.Coverage{From: time.Unix(*sub.TrialStart, 0).UTC(), Until: time.Unix(*sub.TrialEnd, 0).UTC()}
 }
 
+// fullyDiscounted recognizes a regular subscription invoice zeroed only by
+// discounts (a 100% coupon applied by the operator in Stripe). Nothing was
+// charged, so no payment exists; the discounts must account for the whole line.
+// A trial invoice has a zero line amount and never qualifies. Customer balance,
+// credit notes or a manual "paid" mark do not qualify either.
+func fullyDiscounted(invoice invoiceJSON) bool {
+	if invoice.Total == nil || *invoice.Total != 0 || invoice.AmountPaid != 0 || invoice.AmountDue != 0 || invoice.AmountRemaining != 0 ||
+		invoice.StartingBalance != 0 || len(invoice.TotalDiscounts) == 0 || invoice.Payments.HasMore || len(invoice.Payments.Data) != 0 ||
+		invoice.Lines.HasMore || len(invoice.Lines.Data) != 1 || invoice.Lines.Data[0].Amount <= 0 {
+		return false
+	}
+	var discounted int64
+	for _, d := range invoice.TotalDiscounts {
+		if d.Amount <= 0 || !validID(d.Discount, "di_") {
+			return false
+		}
+		discounted += d.Amount
+	}
+	return discounted == invoice.Lines.Data[0].Amount
+}
+
 func confirmedInvoice(invoice invoiceJSON, priceID string, mode domain.BillingMode) application.ConfirmedInvoice {
 	result := application.ConfirmedInvoice{ID: invoice.ID, PriceID: priceID}
+	free := fullyDiscounted(invoice)
 	if invoice.Status != "paid" || invoice.Currency != "brl" || invoice.CollectionMethod != "charge_automatically" ||
-		(invoice.BillingReason != "subscription_create" && invoice.BillingReason != "subscription_cycle") || invoice.AmountPaid <= 0 ||
+		(invoice.BillingReason != "subscription_create" && invoice.BillingReason != "subscription_cycle") || (invoice.AmountPaid <= 0 && !free) ||
 		invoice.AmountRemaining != 0 || invoice.AmountDue != invoice.AmountPaid || invoice.PostCredits != 0 || invoice.PreCredits != 0 ||
 		invoice.Lines.HasMore || len(invoice.Lines.Data) != 1 || invoice.Payments.HasMore {
 		return result

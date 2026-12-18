@@ -42,7 +42,8 @@ type ConfirmedInvoice struct {
 	ID, PriceID string
 	Eligible    bool
 	Period      domain.Coverage
-	AmountPaid  int64
+	// Zero only for an invoice fully covered by a coupon.
+	AmountPaid int64
 }
 
 type SubscriptionSnapshot struct {
