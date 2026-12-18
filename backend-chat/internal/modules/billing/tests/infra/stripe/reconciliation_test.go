@@ -56,6 +56,18 @@ func TestAuthoritativeStripeSnapshotAndPaidInvoiceValidation(t *testing.T) {
 					fullCoupon(invoice, payments)
 					invoice["starting_balance"] = -9900
 				}, false, domain.SubscriptionActive},
+				{"trial ended early opens a paid period", func(_, invoice, _ map[string]any) {
+					invoice["billing_reason"] = "subscription_update"
+				}, true, domain.SubscriptionActive},
+				{"trial ended early with full coupon", func(_, invoice, payments map[string]any) {
+					fullCoupon(invoice, payments)
+					invoice["billing_reason"] = "subscription_update"
+				}, true, domain.SubscriptionActive},
+				{"update proration is not coverage", func(_, invoice, _ map[string]any) {
+					invoice["billing_reason"] = "subscription_update"
+					line := invoice["lines"].(map[string]any)["data"].([]any)[0].(map[string]any)
+					line["parent"].(map[string]any)["subscription_item_details"].(map[string]any)["proration"] = true
+				}, false, domain.SubscriptionActive},
 				{"coupon on a manual invoice is not coverage", func(_, invoice, payments map[string]any) {
 					fullCoupon(invoice, payments)
 					invoice["billing_reason"] = "manual"

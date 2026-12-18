@@ -298,6 +298,14 @@ func trialWindow(sub subscriptionJSON) domain.Coverage {
 	return domain.Coverage{From: time.Unix(*sub.TrialStart, 0).UTC(), Until: time.Unix(*sub.TrialEnd, 0).UTC()}
 }
 
+// coverageReason lists invoices that open a regular billing period.
+// subscription_update covers ending a trial early in the Dashboard, which
+// starts the first paid period at once; proration-only or multi-line update
+// invoices are still refused by the single non-proration line check below.
+func coverageReason(reason string) bool {
+	return reason == "subscription_create" || reason == "subscription_cycle" || reason == "subscription_update"
+}
+
 // fullyDiscounted recognizes a regular subscription invoice zeroed only by
 // discounts (a 100% coupon applied by the operator in Stripe). Nothing was
 // charged, so no payment exists; the discounts must account for the whole line.
@@ -323,7 +331,7 @@ func confirmedInvoice(invoice invoiceJSON, priceID string, mode domain.BillingMo
 	result := application.ConfirmedInvoice{ID: invoice.ID, PriceID: priceID}
 	free := fullyDiscounted(invoice)
 	if invoice.Status != "paid" || invoice.Currency != "brl" || invoice.CollectionMethod != "charge_automatically" ||
-		(invoice.BillingReason != "subscription_create" && invoice.BillingReason != "subscription_cycle") || (invoice.AmountPaid <= 0 && !free) ||
+		!coverageReason(invoice.BillingReason) || (invoice.AmountPaid <= 0 && !free) ||
 		invoice.AmountRemaining != 0 || invoice.AmountDue != invoice.AmountPaid || invoice.PostCredits != 0 || invoice.PreCredits != 0 ||
 		invoice.Lines.HasMore || len(invoice.Lines.Data) != 1 || invoice.Payments.HasMore {
 		return result
