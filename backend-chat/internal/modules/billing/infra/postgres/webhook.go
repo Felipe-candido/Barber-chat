@@ -231,7 +231,9 @@ func applySubscription(ctx context.Context, q *db.Queries, target application.Re
 			}
 			continue
 		}
-		if !invoice.Period.Valid() || invoice.AmountPaid <= 0 {
+		// Zero is a fully discounted invoice; the adapter only marks it
+		// eligible when discounts account for the whole subscription line.
+		if !invoice.Period.Valid() || invoice.AmountPaid < 0 {
 			return application.ErrReconciliationConflict
 		}
 		count, err := q.ConfirmBillingPaidInvoice(ctx, db.ConfirmBillingPaidInvoiceParams{StripeInvoiceID: invoice.ID, ShopID: target.Account.ShopID, StripeSubscriptionID: snapshot.ID,

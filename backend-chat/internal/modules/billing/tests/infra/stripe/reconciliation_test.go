@@ -41,6 +41,25 @@ func TestAuthoritativeStripeSnapshotAndPaidInvoiceValidation(t *testing.T) {
 					payments["data"] = []any{}
 				}, false, domain.SubscriptionActive},
 				{"manual paid not accepted", func(_, _, payments map[string]any) { payments["data"] = []any{} }, false, domain.SubscriptionActive},
+				{"full coupon grants coverage", func(_, invoice, payments map[string]any) {
+					fullCoupon(invoice, payments)
+				}, true, domain.SubscriptionActive},
+				{"zero total without coupon is not coverage", func(_, invoice, payments map[string]any) {
+					fullCoupon(invoice, payments)
+					invoice["total_discount_amounts"] = []any{}
+				}, false, domain.SubscriptionActive},
+				{"partial coupon with nothing charged is not coverage", func(_, invoice, payments map[string]any) {
+					fullCoupon(invoice, payments)
+					invoice["total_discount_amounts"] = []any{map[string]any{"amount": 5000, "discount": "di_example"}}
+				}, false, domain.SubscriptionActive},
+				{"customer balance is not a coupon", func(_, invoice, payments map[string]any) {
+					fullCoupon(invoice, payments)
+					invoice["starting_balance"] = -9900
+				}, false, domain.SubscriptionActive},
+				{"coupon on a manual invoice is not coverage", func(_, invoice, payments map[string]any) {
+					fullCoupon(invoice, payments)
+					invoice["billing_reason"] = "manual"
+				}, false, domain.SubscriptionActive},
 				{"credit note invalidates", func(_, invoice, _ map[string]any) { invoice["post_payment_credit_notes_amount"] = 100 }, false, domain.SubscriptionActive},
 				{"proration not coverage", func(_, invoice, _ map[string]any) {
 					line := invoice["lines"].(map[string]any)["data"].([]any)[0].(map[string]any)
@@ -143,4 +162,13 @@ func TestTrialWindowComesFromStripeSubscription(t *testing.T) {
 			}
 		})
 	}
+}
+
+// fullCoupon models a cycle invoice zeroed by a 100% coupon: Stripe marks it
+// paid with no payment and records the discount against the whole line.
+func fullCoupon(invoice, payments map[string]any) {
+	invoice["billing_reason"] = "subscription_cycle"
+	invoice["amount_paid"], invoice["amount_due"], invoice["amount_remaining"], invoice["total"] = 0, 0, 0, 0
+	invoice["total_discount_amounts"] = []any{map[string]any{"amount": 9900, "discount": "di_example"}}
+	payments["data"] = []any{}
 }

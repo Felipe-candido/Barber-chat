@@ -285,6 +285,45 @@ func TestStripeWebhook(t *testing.T) {
 			t.Fatal("trial and paid month should be continuous", got)
 		}
 	})
+	t.Run("full coupon invoice keeps coverage without a charge", func(t *testing.T) {
+		p, a := fixture()
+		if w := deliver(p, event(p, "invoice"), true); w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		first := p.snapshot.Invoices[0]
+		free := billing.ConfirmedInvoice{ID: first.ID + "coupon", PriceID: a.PriceID, Eligible: true, AmountPaid: 0,
+			Period: domain.Coverage{From: first.Period.Until, Until: first.Period.Until.Add(30 * 24 * time.Hour)}}
+		p.snapshot.Invoices = []billing.ConfirmedInvoice{free}
+		if w := deliver(p, event(p, "invoice"), true); w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		if got := entitlement(a.ShopID, first.Period.Until); !got.Allowed || got.Reason != domain.AccessSubscribed || !got.Until.Equal(free.Period.Until) {
+			t.Fatal("coupon month not covered", got)
+		}
+		var amount int64
+		if err := pool.QueryRow(ctx, "SELECT amount_paid FROM billing_paid_invoices WHERE stripe_invoice_id=$1", free.ID).Scan(&amount); err != nil || amount != 0 {
+			t.Fatal("coupon invoice not recorded with zero paid", amount, err)
+		}
+		p.snapshot.Invoices = []billing.ConfirmedInvoice{{ID: first.ID + "negative", PriceID: a.PriceID, Eligible: true, AmountPaid: -1, Period: free.Period}}
+		if w := deliver(p, event(p, "invoice"), true); w.Code == 200 {
+			t.Fatal("negative amount accepted")
+		}
+	})
+	t.Run("coupon migration rollback refuses zero paid invoices", func(t *testing.T) {
+		contents, err := os.ReadFile(filepath.Join("..", "..", "db", "migrations", "00043_billing_coupon_invoices.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, down, _ := strings.Cut(string(contents), "-- +goose Down")
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(context.Background())
+		if _, err := tx.Exec(ctx, down); err == nil || !strings.Contains(err.Error(), "no fully discounted invoices") {
+			t.Fatal(err)
+		}
+	})
 	t.Run("canceled trial revokes access and trialing without window grants nothing", func(t *testing.T) {
 		p, a := fixture()
 		now := time.Now().UTC().Truncate(time.Second)
