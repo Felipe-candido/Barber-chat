@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -185,7 +186,8 @@ func (c *Client) CreateCheckoutSession(ctx context.Context, a application.Checko
 			return application.CheckoutSession{}, ErrProviderResponse
 		}
 	}
-	if a.ID == uuid.Nil || a.ShopID == uuid.Nil || !a.Intent.Valid() || !ValidPriceID(a.PriceID) || !validID(customerID, "cus_") {
+	if a.ID == uuid.Nil || a.ShopID == uuid.Nil || !a.Intent.Valid() || !ValidPriceID(a.PriceID) || !validID(customerID, "cus_") ||
+		a.TrialDays < 0 || a.TrialDays > application.MaxTrialDays {
 		return application.CheckoutSession{}, ErrProviderResponse
 	}
 	returnURL, err := url.Parse(a.ReturnURL)
@@ -202,6 +204,15 @@ func (c *Client) CreateCheckoutSession(ctx context.Context, a application.Checko
 		"subscription_data[metadata][attempt_id]": {a.ID.String()},
 		"success_url": {a.ReturnURL + "?checkout=returned"},
 		"cancel_url":  {a.ReturnURL + "?checkout=canceled"},
+	}
+	if a.TrialDays > 0 {
+		// The card is collected up front and charged automatically when the
+		// trial ends; without a payment method Stripe cancels instead of
+		// leaving an unpaid subscription behind. Frozen per attempt, so a
+		// retry under the same idempotency key sends identical parameters.
+		form.Set("payment_method_collection", "always")
+		form.Set("subscription_data[trial_period_days]", strconv.Itoa(a.TrialDays))
+		form.Set("subscription_data[trial_settings][end_behavior][missing_payment_method]", "cancel")
 	}
 	var raw sessionJSON
 	key := "barber:" + string(c.mode) + ":checkout:" + a.ID.String()

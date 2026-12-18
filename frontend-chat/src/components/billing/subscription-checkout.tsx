@@ -129,12 +129,20 @@ export function SubscriptionCheckoutControl({
             )}
             {offer && (
               <>
+                {offer.trial_days > 0 && (
+                  <p className={styles.subscriptionTrial}>
+                    {offer.trial_days} {offer.trial_days === 1 ? "dia grátis" : "dias grátis"}
+                  </p>
+                )}
                 <p className={styles.subscriptionPrice}>
+                  {offer.trial_days > 0 && <span>depois </span>}
                   {amount}
                   <span> por mês, por barbearia</span>
                 </p>
                 <p className={styles.note}>
-                  Pagamento mensal no cartão, em reais. Este plano não inclui período grátis.
+                  {offer.trial_days > 0
+                    ? `Você cadastra o cartão agora e nada é cobrado hoje. A primeira cobrança acontece automaticamente ao fim dos ${offer.trial_days} ${offer.trial_days === 1 ? "dia" : "dias"}. Cancele antes disso e não paga nada.`
+                    : "Pagamento mensal no cartão, em reais. Este plano não inclui período grátis."}
                 </p>
                 {offer.recovering && (
                   <Alert>

@@ -11,6 +11,8 @@ export type SubscriptionOffer = {
   interval_count: 1;
   livemode: boolean;
   recovering: boolean;
+  // Free days before the first charge; 0 when the shop is not eligible.
+  trial_days: number;
 };
 export type SubscriptionCheckout = {
   attempt_id: string;
@@ -33,6 +35,10 @@ function record(value: unknown): Record<string, unknown> {
 }
 export function parseSubscriptionOffer(value: unknown, shopID: string): SubscriptionOffer {
   const o = record(value);
+  // Older API versions omit the field: no trial.
+  const trialDays = o.trial_days === undefined ? 0 : o.trial_days;
+  if (!Number.isSafeInteger(trialDays) || Number(trialDays) < 0 || Number(trialDays) > 730)
+    invalid();
   if (
     o.shop_id !== shopID ||
     typeof o.offer_id !== "string" ||
@@ -59,6 +65,7 @@ export function parseSubscriptionOffer(value: unknown, shopID: string): Subscrip
     interval_count: 1,
     livemode: o.livemode,
     recovering: o.recovering,
+    trial_days: Number(trialDays),
   };
 }
 export function parseSubscriptionCheckout(value: unknown): SubscriptionCheckout {

@@ -44,6 +44,9 @@ type Subscription struct {
 	// Nil preserves the legacy single interval. Non-nil is authoritative,
 	// including an empty list after invalidation of confirmed invoices.
 	PaidPeriods []Coverage
+	// Trial is the provider-reported free window. It grants access like paid
+	// coverage while it lasts, but it is never counted as a payment.
+	Trial Coverage
 }
 
 func (s Subscription) Validate() error {
@@ -55,14 +58,18 @@ func (s Subscription) Validate() error {
 	if s.ShopID == uuid.Nil || !s.Status.Valid() {
 		return ErrInvalidSubscription
 	}
+	hasTrial := s.Trial != Coverage{}
+	if hasTrial && !s.Trial.Valid() {
+		return ErrInvalidSubscription
+	}
 	hasCoverage := !s.PaidFrom.IsZero()
 	if hasCoverage != !s.PaidUntil.IsZero() || (hasCoverage && !s.PaidUntil.After(s.PaidFrom)) {
 		return ErrInvalidSubscription
 	}
-	if s.Status == SubscriptionActive && !hasCoverage {
+	if s.Status == SubscriptionActive && !hasCoverage && !hasTrial {
 		return ErrInvalidSubscription
 	}
-	if s.Status == SubscriptionPending && (hasCoverage || s.CancelAtPeriodEnd) {
+	if s.Status == SubscriptionPending && (hasCoverage || hasTrial || s.CancelAtPeriodEnd) {
 		return ErrInvalidSubscription
 	}
 	if !s.GraceUntil.IsZero() && (s.Status != SubscriptionPastDue || !hasCoverage || !s.GraceUntil.After(s.PaidUntil)) {

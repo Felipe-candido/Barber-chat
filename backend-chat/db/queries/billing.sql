@@ -7,11 +7,11 @@ SELECT s.id AS shop_id, s.active,
     COALESCE(sub.plan_key, '')::text AS plan_key,
     sub.paid_from, sub.paid_until, sub.grace_until,
     COALESCE(sub.cancel_at_period_end, FALSE) AS cancel_at_period_end,
-    sub.confirmed_periods
+    sub.confirmed_periods, sub.trial_from, sub.trial_until
 FROM public.shops AS s
 LEFT JOIN LATERAL (
     SELECT bs.shop_id, bs.status, bs.plan_key, bs.paid_from, bs.paid_until,
-        bs.grace_until, bs.cancel_at_period_end,
+        bs.grace_until, bs.cancel_at_period_end, bs.trial_from, bs.trial_until,
         CASE WHEN bs.reconciliation_protocol=1 THEN COALESCE((
             SELECT jsonb_agg(jsonb_build_object('from',i.paid_from,'until',i.paid_until))
             FROM public.billing_paid_invoices i WHERE i.shop_id=bs.shop_id

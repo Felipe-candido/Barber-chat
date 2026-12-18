@@ -49,6 +49,8 @@ type SubscriptionSnapshot struct {
 	ID, CustomerID, PriceID string
 	Status                  domain.SubscriptionStatus
 	CancelAtPeriodEnd       bool
-	Session                 CheckoutSession
-	Invoices                []ConfirmedInvoice
+	// Trial is the provider's free window; zero when the subscription has none.
+	Trial    domain.Coverage
+	Session  CheckoutSession
+	Invoices []ConfirmedInvoice
 }

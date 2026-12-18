@@ -285,3 +285,40 @@ func TestStripeAcceptsCurrentHostedCheckoutPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestStripeCheckoutRequestsTrialOnlyWhenFrozen(t *testing.T) {
+	for _, days := range []int{0, 7} {
+		attempt := application.CheckoutAttempt{ID: uuid.New(), ShopID: uuid.New(), Intent: domain.CheckoutPublish,
+			PriceID: "price_monthly", ReturnURL: "http://127.0.0.1:3000/admin/test/configuracoes", TrialDays: days}
+		var form url.Values
+		c, _ := stripe.NewClient("sk_test_example", &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			data, _ := io.ReadAll(r.Body)
+			form, _ = url.ParseQuery(string(data))
+			return jsonResponse(sessionJSON(attempt)), nil
+		})})
+		if _, err := c.CreateCheckoutSession(context.Background(), attempt, "cus_example"); err != nil {
+			t.Fatal(err)
+		}
+		if days == 0 {
+			if form.Has("subscription_data[trial_period_days]") || form.Has("payment_method_collection") {
+				t.Fatal("trial requested without a frozen trial", form)
+			}
+			continue
+		}
+		if form.Get("subscription_data[trial_period_days]") != "7" || form.Get("payment_method_collection") != "always" ||
+			form.Get("subscription_data[trial_settings][end_behavior][missing_payment_method]") != "cancel" {
+			t.Fatal("trial parameters missing", form)
+		}
+	}
+	for _, days := range []int{-1, application.MaxTrialDays + 1} {
+		attempt := application.CheckoutAttempt{ID: uuid.New(), ShopID: uuid.New(), Intent: domain.CheckoutPublish,
+			PriceID: "price_monthly", ReturnURL: "http://127.0.0.1:3000/admin/test/configuracoes", TrialDays: days}
+		c, _ := stripe.NewClient("sk_test_example", &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			t.Fatal("invalid trial reached Stripe")
+			return nil, nil
+		})})
+		if _, err := c.CreateCheckoutSession(context.Background(), attempt, "cus_example"); err == nil {
+			t.Fatal("invalid trial accepted", days)
+		}
+	}
+}

@@ -59,6 +59,11 @@ check() {
     *) fail "STRIPE_MODE deve ser test ou live" ;;
   esac
   case "$(value STRIPE_MONTHLY_PRICE_ID)" in price_* | "") ;; *) fail "STRIPE_MONTHLY_PRICE_ID deve começar com price_" ;; esac
+  case "$(value STRIPE_TRIAL_DAYS)" in
+    "") ;;
+    *[!0-9]*) fail "STRIPE_TRIAL_DAYS deve ser um número inteiro de dias (ex.: 7), ou 0 para desligar" ;;
+    *) [ "$(value STRIPE_TRIAL_DAYS)" -le 730 ] || fail "STRIPE_TRIAL_DAYS deve ser no máximo 730" ;;
+  esac
   case "$(value STRIPE_WEBHOOK_SECRET)" in
     whsec_*) ;;
     "") echo "  AVISO STRIPE_WEBHOOK_SECRET vazio: a rota do webhook responde 404 e assinaturas não são confirmadas" ;;

@@ -11,6 +11,7 @@ type AccessReason string
 
 const (
 	AccessSubscribed           AccessReason = "subscribed"
+	AccessTrial                AccessReason = "trial"
 	AccessGracePeriod          AccessReason = "grace_period"
 	AccessSubscriptionRequired AccessReason = "subscription_required"
 	AccessPaymentPending       AccessReason = "payment_pending"
@@ -51,9 +52,21 @@ func EvaluateEntitlement(subscription *Subscription, now time.Time) (Entitlement
 	}
 	if s.PaidPeriods != nil {
 		if until := CoveredUntil(s.PaidPeriods, now); !until.IsZero() {
+			// A trial touching the paid period extends the continuous access.
+			if s.Trial.Valid() {
+				until = CoveredUntil(append(append([]Coverage(nil), s.PaidPeriods...), s.Trial), now)
+			}
 			return Entitlement{Allowed: true, Reason: AccessSubscribed, Until: until}, nil
 		}
+		if s.Trial.Valid() {
+			if until := CoveredUntil(append(append([]Coverage(nil), s.PaidPeriods...), s.Trial), now); !until.IsZero() {
+				return Entitlement{Allowed: true, Reason: AccessTrial, Until: until}, nil
+			}
+		}
 		return Entitlement{Reason: AccessPaymentRequired}, nil
+	}
+	if s.Trial.Valid() && !now.Before(s.Trial.From) && now.Before(s.Trial.Until) {
+		return Entitlement{Allowed: true, Reason: AccessTrial, Until: s.Trial.Until.UTC()}, nil
 	}
 	if !s.PaidFrom.IsZero() && !now.Before(s.PaidFrom) {
 		if now.Before(s.PaidUntil) {
