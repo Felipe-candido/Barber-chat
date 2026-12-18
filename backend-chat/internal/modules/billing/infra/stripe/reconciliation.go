@@ -332,6 +332,7 @@ func confirmedInvoice(invoice invoiceJSON, priceID string, mode domain.BillingMo
 	free := fullyDiscounted(invoice)
 	if invoice.Status != "paid" || invoice.Currency != "brl" || invoice.CollectionMethod != "charge_automatically" ||
 		!coverageReason(invoice.BillingReason) || (invoice.AmountPaid <= 0 && !free) ||
+		(invoice.BillingReason != "subscription_create" && invoice.BillingReason != "subscription_cycle") || (invoice.AmountPaid <= 0 && !free) ||
 		invoice.AmountRemaining != 0 || invoice.AmountDue != invoice.AmountPaid || invoice.PostCredits != 0 || invoice.PreCredits != 0 ||
 		invoice.Lines.HasMore || len(invoice.Lines.Data) != 1 || invoice.Payments.HasMore {
 		return result
