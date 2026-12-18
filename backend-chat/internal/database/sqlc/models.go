@@ -551,3 +551,23 @@ type WorkingHour struct {
 	OpensAtMinute  int32     `json:"opens_at_minute"`
 	ClosesAtMinute int32     `json:"closes_at_minute"`
 }
+
+type WhatsappAnnouncement struct {
+	ID         uuid.UUID          `json:"id"`
+	ShopID     uuid.UUID          `json:"shop_id"`
+	CreatedBy  uuid.UUID          `json:"created_by"`
+	Body       string             `json:"body"`
+	State      string             `json:"state"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+}
+
+type WhatsappAnnouncementRecipient struct {
+	AnnouncementID uuid.UUID          `json:"announcement_id"`
+	ShopID         uuid.UUID          `json:"shop_id"`
+	CustomerID     uuid.UUID          `json:"customer_id"`
+	State          string             `json:"state"`
+	AttemptID      pgtype.UUID        `json:"attempt_id"`
+	AttemptedAt    pgtype.Timestamptz `json:"attempted_at"`
+	Reason         string             `json:"reason"`
+}

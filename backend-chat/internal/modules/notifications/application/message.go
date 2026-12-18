@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/Felipe-candido/Barber-chat/internal/modules/notifications/domain"
 )
 
 const BookingMessageTemplateVersion = 1
@@ -31,21 +33,22 @@ func RenderBookingMessage(version int, kind string, s BookingSnapshot) (BookingM
 	if version != BookingMessageTemplateVersion || !s.Valid() || (s.Templates != nil && !s.Templates.Valid()) {
 		return BookingMessage{}, ErrInvalidBookingMessage
 	}
-	var title, greeting, customGreeting, closing string
+	var title, greeting, customGreeting, closing, body string
 	switch kind {
 	case "booking_confirmation":
 		title, greeting = "Agendamento confirmado", "Seu horário está confirmado."
 		if s.Templates != nil {
-			customGreeting, closing = s.Templates.ConfirmationGreeting, s.Templates.ConfirmationClosing
+			customGreeting, closing, body = s.Templates.ConfirmationGreeting, s.Templates.ConfirmationClosing, s.Templates.ConfirmationBody
 		}
 		if s.Rescheduled {
+			// A reschedule notice must say the time changed; owner text is for new bookings.
 			title, greeting = "Agendamento remarcado", "O horário do seu agendamento mudou."
-			customGreeting = ""
+			customGreeting, body = "", ""
 		}
 	case "booking_reminder":
 		title, greeting = "Lembrete do seu agendamento", "Passando para lembrar do seu horário."
 		if s.Templates != nil {
-			customGreeting, closing = s.Templates.ReminderGreeting, s.Templates.ReminderClosing
+			customGreeting, closing, body = s.Templates.ReminderGreeting, s.Templates.ReminderClosing, s.Templates.ReminderBody
 		}
 	default:
 		return BookingMessage{}, ErrInvalidBookingMessage
@@ -76,6 +79,18 @@ func RenderBookingMessage(version int, kind string, s BookingSnapshot) (BookingM
 	// Customers read the shop's own civil date and time; offsets and IANA zone
 	// names are omitted on purpose. The asterisks are WhatsApp bold on the title only.
 	weekdays := [...]string{"domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"}
+	price := fmt.Sprintf("%s %d,%02d", currency, s.PriceCents/100, s.PriceCents%100)
+	if body != "" {
+		text, ok := domain.RenderMessageBody(body, domain.BookingMessageVariables, map[string]string{
+			"cliente": values[0], "barbearia": values[1], "endereco": values[2], "servico": values[3], "profissional": values[4],
+			"data": local.Format("02/01/2006"), "dia_semana": weekdays[local.Weekday()], "hora": local.Format("15:04"),
+			"valor": price, "codigo": s.AppointmentCode,
+		})
+		if !ok || text == "" || len(text) > MaxBookingMessageBytes {
+			return BookingMessage{}, ErrInvalidBookingMessage
+		}
+		return BookingMessage{Version: version, Text: text}, nil
+	}
 	text := fmt.Sprintf("*%s*\n\nOlá, %s! %s\n\nBarbearia: %s\nServiço: %s\nProfissional: %s\nData: %s (%s)\nHorário: %s\nValor: %s %d,%02d\nEndereço: %s\n\nCódigo do agendamento: %s\n\nGuarde este código para consultar ou cancelar na página de agendamento da barbearia. Não compartilhe o código com outras pessoas.",
 		title, values[0], greeting, values[1], values[3], values[4], local.Format("02/01/2006"), weekdays[local.Weekday()], local.Format("15:04"), currency, s.PriceCents/100, s.PriceCents%100, values[2], s.AppointmentCode)
 	if line := messageLine(closing); line != "" {

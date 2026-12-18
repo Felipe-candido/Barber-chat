@@ -299,6 +299,10 @@ func run(
 	messages := notificationsapp.NewManageBookingMessages(deliveryTx, deliver, cfg.NotificationDeliveryEnabled)
 	settings := notificationsapp.NewManageNotificationSettings(notificationspg.NewSettings(connectionRepository), cfg.NotificationDeliveryEnabled, cfg.NotificationAutomaticEnabled)
 	notificationHandler := notificationshttp.NewMessageHandler(settings, messages, shopspostgres.NewMessageShops(queries), cfg.NotificationDeliveryEnabled, cfg.OperationTimeout)
+	// Announcements are sent by the worker; the API only records them.
+	announcements := notificationsapp.NewManageAnnouncements(notificationspg.NewAnnouncements(connectionRepository),
+		cfg.NotificationDeliveryEnabled && cfg.NotificationAutomaticEnabled && notificationSender != nil)
+	announcementHandler := notificationshttp.NewAnnouncementHandler(announcements, cfg.OperationTimeout)
 	bookingConfirmation := notificationsinfra.NewBookingConfirmation(messages)
 	bookingHandler.WithBookingConfirmation(bookingConfirmation)
 	appointmentEditHandler.WithBookingConfirmation(bookingConfirmation)
@@ -306,6 +310,7 @@ func run(
 		AppEnvironment:    cfg.AppEnvironment,
 		TrustedProxyCIDRs: cfg.TrustedProxyCIDRs,
 		Notifications:     notificationHandler,
+		Announcements:     announcementHandler,
 		Contacts:          contactHandler,
 		WhatsApp:          connectionHandler, EvolutionWebhookEnabled: connectionProvider != nil,
 		CheckDB:                pool.Ping,

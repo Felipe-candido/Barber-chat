@@ -3,13 +3,16 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "@/lib/api/client";
 import {
+  bookingMessageVariables,
   getNotificationDashboard,
+  maxMessageBodyLength,
+  unknownMessageVariables,
   type MessageTemplates,
   type NotificationDashboardRow,
   type WhatsAppConnection,
 } from "@/lib/api/notifications";
 import type { ShopRequest } from "@/lib/api/products";
-import { Alert, Button, TextField } from "../ui";
+import { Alert, Button, TextareaField } from "../ui";
 import styles from "./whatsapp-settings.module.css";
 
 const messages = [
@@ -27,6 +30,80 @@ const messages = [
   },
 ] as const;
 
+const sample: Record<string, string> = {
+  cliente: "Rafael Souza",
+  barbearia: "Minha Barbearia",
+  servico: "Corte",
+  profissional: "Bruno",
+  data: "12/12/2026",
+  dia_semana: "sábado",
+  hora: "14:00",
+  valor: "R$ 50,00",
+  endereco: "Rua da Barbearia, 10",
+  codigo: "EXEMPLO01",
+};
+const variableLabels: Record<string, string> = {
+  cliente: "nome do cliente",
+  barbearia: "nome da barbearia",
+  servico: "serviço",
+  profissional: "profissional",
+  data: "data",
+  dia_semana: "dia da semana",
+  hora: "horário",
+  valor: "valor",
+  endereco: "endereço",
+  codigo: "código do agendamento",
+};
+
+function defaultBody(title: string, greeting: string) {
+  return `*${title}*
+
+Olá, {cliente}! ${greeting}
+
+Barbearia: {barbearia}
+Serviço: {servico}
+Profissional: {profissional}
+Data: {data} ({dia_semana})
+Horário: {hora}
+Valor: {valor}
+Endereço: {endereco}
+
+Código do agendamento: {codigo}
+
+Guarde este código para consultar ou cancelar na página de agendamento da barbearia. Não compartilhe o código com outras pessoas.`;
+}
+
+export function fillVariables(body: string, values: Record<string, string>) {
+  return body.replace(/\{([a-z_]+)\}/g, (match, name: string) => values[name] ?? match).trim();
+}
+
+export function VariableChips({
+  variables,
+  disabled,
+  onInsert,
+}: {
+  variables: readonly string[];
+  disabled: boolean;
+  onInsert: (token: string) => void;
+}) {
+  return (
+    <div className={styles.variableChips} aria-label="Inserir informação na mensagem">
+      {variables.map((name) => (
+        <button
+          key={name}
+          type="button"
+          className={styles.variableChip}
+          disabled={disabled}
+          title={"Inserir " + (variableLabels[name] ?? name)}
+          onClick={() => onInsert("{" + name + "}")}
+        >
+          {"{" + name + "}"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function WhatsAppTemplates({
   value,
   onChange,
@@ -38,61 +115,90 @@ export function WhatsAppTemplates({
 }) {
   return (
     <details className={styles.messageSection}>
-      <summary>Personalizar textos e ver prévia</summary>
+      <summary>Personalizar mensagens e ver prévia</summary>
       <div className={styles.stack}>
         <p>
-          O app inclui os dados do agendamento e o código do cliente. Campo em branco usa o texto
-          padrão.
+          Escreva a mensagem inteira do seu jeito. As informações entre chaves, como {"{cliente}"} e{" "}
+          {"{hora}"}, são trocadas pelos dados de cada agendamento. Sem texto próprio, o app usa a
+          mensagem padrão.
         </p>
         {messages.map((message) => {
+          const bodyKey = `${message.kind}_body` as const;
           const greetingKey = `${message.kind}_greeting` as const;
           const closingKey = `${message.kind}_closing` as const;
+          const body = value[bodyKey] ?? "";
+          const wrong = unknownMessageVariables(body, bookingMessageVariables);
+          const length = Array.from(body).length;
+          const preview = body.trim()
+            ? fillVariables(body, sample)
+            : fillVariables(
+                defaultBody(message.title, value[greetingKey]?.trim() || message.greeting) +
+                  (value[closingKey]?.trim() ? "\n\n" + value[closingKey].trim() : ""),
+                sample,
+              );
           return (
             <fieldset key={message.kind} className={styles.templateFields}>
               <legend>{message.label}</legend>
-              <TextField
-                label="Texto de abertura"
-                placeholder={message.greeting}
-                maxLength={280}
-                value={value[greetingKey] ?? ""}
-                disabled={disabled}
-                onChange={(event) => onChange({ ...value, [greetingKey]: event.target.value })}
-              />
-              <TextField
-                label="Texto de encerramento"
-                placeholder="Ex.: Até logo!"
-                maxLength={280}
-                value={value[closingKey] ?? ""}
-                disabled={disabled}
-                onChange={(event) => onChange({ ...value, [closingKey]: event.target.value })}
-              />
+              {body ? (
+                <>
+                  <TextareaField
+                    label="Mensagem completa"
+                    rows={12}
+                    maxLength={maxMessageBodyLength}
+                    value={body}
+                    disabled={disabled}
+                    hint={`${length}/${maxMessageBodyLength} caracteres. Use *texto* para negrito no WhatsApp.`}
+                    error={
+                      wrong.length
+                        ? `Informação desconhecida: ${wrong.join(", ")}. Use os botões abaixo.`
+                        : !body.trim()
+                          ? "Escreva a mensagem ou volte ao texto padrão."
+                          : undefined
+                    }
+                    onChange={(event) => onChange({ ...value, [bodyKey]: event.target.value })}
+                  />
+                  <VariableChips
+                    variables={bookingMessageVariables}
+                    disabled={disabled}
+                    onInsert={(token) => onChange({ ...value, [bodyKey]: body + token })}
+                  />
+                  <div className={styles.actions}>
+                    <Button
+                      variant="quiet"
+                      disabled={disabled}
+                      onClick={() => onChange({ ...value, [bodyKey]: "" })}
+                    >
+                      Voltar ao texto padrão
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <div className={styles.actions}>
+                  <Button
+                    variant="secondary"
+                    disabled={disabled}
+                    onClick={() =>
+                      onChange({
+                        ...value,
+                        [bodyKey]:
+                          defaultBody(
+                            message.title,
+                            value[greetingKey]?.trim() || message.greeting,
+                          ) + (value[closingKey]?.trim() ? "\n\n" + value[closingKey].trim() : ""),
+                        [greetingKey]: "",
+                        [closingKey]: "",
+                      })
+                    }
+                  >
+                    Editar mensagem completa
+                  </Button>
+                </div>
+              )}
               <div
                 className={styles.messagePreview}
                 aria-label={`Prévia de ${message.label.toLowerCase()}`}
               >
-                <strong>{message.title}</strong>
-                <p>Olá, Rafael! {value[greetingKey]?.trim() || message.greeting}</p>
-                <p>
-                  Barbearia: Minha Barbearia
-                  <br />
-                  Serviço: Corte
-                  <br />
-                  Profissional: Bruno
-                  <br />
-                  Data: 12/12/2026 (sábado)
-                  <br />
-                  Horário: 14:00
-                  <br />
-                  Valor: R$ 50,00
-                  <br />
-                  Endereço: Rua da Barbearia, 10
-                </p>
-                <p>Código do agendamento: EXEMPLO01</p>
-                <p>
-                  Guarde este código para consultar ou cancelar na página de agendamento da
-                  barbearia. Não compartilhe o código com outras pessoas.
-                </p>
-                {value[closingKey]?.trim() && <p>{value[closingKey].trim()}</p>}
+                {preview}
               </div>
             </fieldset>
           );

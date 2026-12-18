@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -36,6 +37,10 @@ type MessageTemplates struct {
 	ConfirmationClosing  string `json:"confirmation_closing,omitempty"`
 	ReminderGreeting     string `json:"reminder_greeting,omitempty"`
 	ReminderClosing      string `json:"reminder_closing,omitempty"`
+	// A full body replaces the default layout (and the greeting and closing above)
+	// when set. Line breaks are allowed; see ValidMessageBody for variables.
+	ConfirmationBody string `json:"confirmation_body,omitempty"`
+	ReminderBody     string `json:"reminder_body,omitempty"`
 }
 
 func (t MessageTemplates) Valid() bool {
@@ -46,8 +51,16 @@ func (t MessageTemplates) Valid() bool {
 			return false
 		}
 	}
-	return true
+	if !ValidMessageBody(t.ConfirmationBody, BookingMessageVariables) || !ValidMessageBody(t.ReminderBody, BookingMessageVariables) {
+		return false
+	}
+	// Templates travel inside each encrypted booking snapshot; keep room for it.
+	encoded, err := json.Marshal(t)
+	return err == nil && len(encoded) <= MaxTemplatesJSONBytes
 }
+
+// MaxTemplatesJSONBytes is below the database check and the payload limit.
+const MaxTemplatesJSONBytes = 10 * 1024
 
 // DefaultPolicy is deliberately disabled until the shop is ready for messaging.
 func DefaultPolicy() Policy {
