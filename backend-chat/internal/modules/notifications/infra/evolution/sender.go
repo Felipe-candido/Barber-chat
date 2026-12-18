@@ -32,22 +32,44 @@ func (c *Client) Send(ctx context.Context, m app.OutboundNotification) (domain.S
 	if err != nil {
 		return notSent(domain.ReasonProviderRejected), nil
 	}
+	return c.sendText(ctx, m.AttemptID, m.InstanceName, m.Snapshot.RecipientPhone, message.Text)
+}
+
+var _ app.TextSender = (*Client)(nil)
+
+// SendText sends owner-written text (announcements) with the same single-attempt
+// and ambiguity rules as booking messages.
+func (c *Client) SendText(ctx context.Context, m app.OutboundText) (domain.SendOutcome, error) {
+	if c == nil || c.http == nil {
+		return notSent(domain.ReasonProviderUnavailable), nil
+	}
+	if m.AttemptID == uuid.Nil || !ValidInstanceName(m.InstanceName) || !validPhone(m.Phone) || strings.TrimSpace(m.Text) == "" || len(m.Text) > app.MaxBookingMessageBytes {
+		return notSent(domain.ReasonProviderRejected), nil
+	}
+	return c.sendText(ctx, m.AttemptID, m.InstanceName, m.Phone, m.Text)
+}
+
+func validPhone(s string) bool {
+	return len(s) >= 8 && len(s) <= 16 && s[0] == '+' && s[1] >= '1' && s[1] <= '9' && strings.Trim(s[2:], "0123456789") == ""
+}
+
+func (c *Client) sendText(ctx context.Context, attemptID uuid.UUID, instanceName, phone, text string) (domain.SendOutcome, error) {
 	if ctx.Err() != nil {
 		return notSent(domain.ReasonProviderUnavailable), nil
 	}
-	id := strings.ToUpper(strings.ReplaceAll(m.AttemptID.String(), "-", ""))
+	id := strings.ToUpper(strings.ReplaceAll(attemptID.String(), "-", ""))
 	data, err := json.Marshal(struct {
 		Number      string `json:"number"`
 		Text        string `json:"text"`
 		MessageID   string `json:"messageId"`
 		LinkPreview bool   `json:"linkPreview"`
 		Delay       int    `json:"delay"`
-	}{strings.TrimPrefix(m.Snapshot.RecipientPhone, "+"), message.Text, id, false, 0})
+	}{strings.TrimPrefix(phone, "+"), text, id, false, 0})
 	if err != nil {
 		return notSent(domain.ReasonProviderRejected), nil
 	}
 	defer clear(data)
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/message/sendText/"+m.InstanceName, bytes.NewReader(data))
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/message/sendText/"+instanceName, bytes.NewReader(data))
 	if err != nil {
 		return notSent(domain.ReasonProviderUnavailable), nil
 	}
@@ -82,7 +104,7 @@ func (c *Client) Send(ctx context.Context, m app.OutboundNotification) (domain.S
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		return uncertain(domain.ReasonTransportUnknown), nil
 	}
-	if response.Code != "" || !noProviderError(response.Error) || response.Key == nil || !response.Key.FromMe || response.Key.ID != id || !acceptedStatus(response.Status) || !matchesRecipient(response.Key, m.Snapshot.RecipientPhone) {
+	if response.Code != "" || !noProviderError(response.Error) || response.Key == nil || !response.Key.FromMe || response.Key.ID != id || !acceptedStatus(response.Status) || !matchesRecipient(response.Key, phone) {
 		return uncertain(domain.ReasonInvalidResponse), nil
 	}
 	return domain.SendOutcome{Disposition: domain.SendAccepted, ProviderMessageID: id}, nil

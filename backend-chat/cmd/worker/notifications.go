@@ -39,5 +39,9 @@ func runNotifications(ctx context.Context, pool *pgxpool.Pool, cfg config.Config
 	store := notificationspg.NewDispatchStore(pool)
 	dispatch := app.NewDispatchNotifications(store, deliver)
 	connections := app.NewManageConnections(notificationspg.NewConnections(pool, func(q *db.Queries) app.ConnectionOwnerAccess { return identitypg.NewConnectionOwnerGuard(q) }), provider)
-	return notifications.RunNotificationWorker(ctx, notifications.WorkerOptions{BrokerURL: cfg.RabbitMQURL, DBTimeout: cfg.DBTimeout, OperationTimeout: cfg.OperationTimeout, ShutdownTimeout: cfg.ShutdownTimeout, Names: notificationmq.DefaultNames()}, dispatch, store, connections, logger)
+	options := notifications.WorkerOptions{BrokerURL: cfg.RabbitMQURL, DBTimeout: cfg.DBTimeout, OperationTimeout: cfg.OperationTimeout, ShutdownTimeout: cfg.ShutdownTimeout, Names: notificationmq.DefaultNames()}
+	if cfg.NotificationDeliveryEnabled {
+		options.Announcements = app.NewSendAnnouncements(notificationspg.NewAnnouncementQueue(pool), provider)
+	}
+	return notifications.RunNotificationWorker(ctx, options, dispatch, store, connections, logger)
 }

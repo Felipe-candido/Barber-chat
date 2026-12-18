@@ -11,6 +11,7 @@ import (
 	"time"
 
 	app "github.com/Felipe-candido/Barber-chat/internal/modules/notifications/application"
+	"github.com/Felipe-candido/Barber-chat/internal/modules/notifications/domain"
 )
 
 func TestBookingMessageUsesLocalSnapshotAndIntegerMoney(t *testing.T) {
@@ -89,5 +90,34 @@ func TestBookingMessageRejectsInvalidInputsAndRedacts(t *testing.T) {
 	s.AppointmentCode = "PRIVATE\u202eCODE"
 	if _, err = app.RenderBookingMessage(1, "booking_confirmation", s); !errors.Is(err, app.ErrInvalidBookingMessage) {
 		t.Fatal("private code silently changed")
+	}
+}
+
+func TestBookingMessageFullBody(t *testing.T) {
+	s := preparation().Snapshot
+	s.StartsAt = time.Date(2026, 11, 2, 2, 30, 0, 0, time.UTC)
+	s.EndsAt = s.StartsAt.Add(time.Hour)
+	s.PriceCents = 3990
+	s.Templates = &domain.MessageTemplates{ConfirmationGreeting: "ignorado", ReminderBody: "Oi {cliente}! {servico} com {profissional} em {data} ({dia_semana}) às {hora}, {valor}.\nCódigo {codigo} - {barbearia}, {endereco}",
+		ConfirmationBody: "Confirmado, {cliente}."}
+	m, err := app.RenderBookingMessage(1, "booking_reminder", s)
+	want := "Oi " + s.CustomerName + "! " + s.ServiceName + " com " + s.ProfessionalName + " em 01/11/2026 (domingo) às 23:30, R$ 39,90.\nCódigo " + s.AppointmentCode + " - " + s.ShopName + ", " + s.ShopAddress
+	if err != nil || m.Text != want {
+		t.Fatalf("got %q, %v", m.Text, err)
+	}
+	m, err = app.RenderBookingMessage(1, "booking_confirmation", s)
+	if err != nil || m.Text != "Confirmado, "+s.CustomerName+"." {
+		t.Fatalf("got %q, %v", m.Text, err)
+	}
+	// A reschedule notice keeps the default text so the customer learns the time changed.
+	s.Rescheduled = true
+	m, err = app.RenderBookingMessage(1, "booking_confirmation", s)
+	if err != nil || !strings.HasPrefix(m.Text, "*Agendamento remarcado*") {
+		t.Fatalf("reschedule used owner body: %q, %v", m.Text, err)
+	}
+	s.Rescheduled = false
+	s.Templates.ReminderBody = "Oi {desconhecida}"
+	if _, err := app.RenderBookingMessage(1, "booking_reminder", s); err == nil {
+		t.Fatal("unknown variable rendered")
 	}
 }

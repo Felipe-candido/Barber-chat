@@ -17,7 +17,39 @@ export type MessageTemplates = {
   confirmation_closing?: string;
   reminder_greeting?: string;
   reminder_closing?: string;
+  // A full body replaces the default layout; it may use the variables below.
+  confirmation_body?: string;
+  reminder_body?: string;
 };
+export const bookingMessageVariables = [
+  "cliente",
+  "barbearia",
+  "servico",
+  "profissional",
+  "data",
+  "dia_semana",
+  "hora",
+  "valor",
+  "endereco",
+  "codigo",
+] as const;
+export const maxMessageBodyLength = 1000;
+// Mirrors the server: every {name} must be a known variable and no stray braces.
+export function unknownMessageVariables(body: string, variables: readonly string[]) {
+  const wrong: string[] = [];
+  let rest = body;
+  while (rest) {
+    const at = rest.search(/[{}]/);
+    if (at < 0) break;
+    if (rest[at] === "}") return ["}"];
+    const end = rest.indexOf("}", at);
+    if (end < 0) return ["{"];
+    const name = rest.slice(at + 1, end);
+    if (!variables.includes(name)) wrong.push("{" + name + "}");
+    rest = rest.slice(end + 1);
+  }
+  return wrong;
+}
 export type NotificationSettings = {
   enabled: boolean;
   delivery_mode: "request" | "automatic";
@@ -107,8 +139,9 @@ function settings(v: unknown): NotificationSettings {
   )
     invalid();
   if (r.templates !== undefined) {
-    for (const value of Object.values(record(r.templates))) {
-      if (typeof value !== "string" || Array.from(value).length > 280) invalid();
+    for (const [key, value] of Object.entries(record(r.templates))) {
+      const max = key.endsWith("_body") ? maxMessageBodyLength : 280;
+      if (typeof value !== "string" || Array.from(value).length > max) invalid();
     }
   }
   return r as NotificationSettings;

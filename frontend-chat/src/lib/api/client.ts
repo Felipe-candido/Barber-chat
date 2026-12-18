@@ -41,6 +41,14 @@ const messages: Record<string, string> = {
   activation_required: "Fale com o suporte para ativar o WhatsApp da sua barbearia.",
   provider_not_configured:
     "O WhatsApp ainda não está pronto para uso. Fale com o suporte para conectar.",
+  invalid_announcement: "Confira o texto do aviso, as variáveis usadas e os contatos escolhidos.",
+  no_recipients: "Nenhum contato para receber o aviso. Cadastre ou escolha contatos.",
+  too_many_recipients: "Escolha no máximo 1.000 contatos por aviso.",
+  announcement_in_progress:
+    "Já há um aviso sendo enviado. Aguarde terminar ou cancele antes de enviar outro.",
+  announcement_not_found: "Este aviso já terminou ou foi cancelado. Atualize a lista.",
+  announcements_unavailable:
+    "O envio automático não está disponível agora. Confira a conexão do WhatsApp ou fale com o suporte.",
   settings_conflict:
     "As preferências de WhatsApp mudaram. Confira o estado e revise antes de salvar.",
   invalid_settings:

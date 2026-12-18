@@ -19,6 +19,8 @@ type WorkerOptions struct {
 	BrokerURL                                    string
 	DBTimeout, OperationTimeout, ShutdownTimeout time.Duration
 	Names                                        notificationmq.Names
+	// Announcements, when set, are sent slowly from this process.
+	Announcements *app.SendAnnouncements
 }
 
 // RunNotificationWorker is a separately started process. API request-mode
@@ -70,6 +72,9 @@ func RunNotificationWorker(ctx context.Context, options WorkerOptions, u *app.Di
 	})
 	if connections != nil {
 		background.Go(func() { RunConnectionMonitor(ctx, connections, logger) })
+	}
+	if options.Announcements != nil {
+		background.Go(func() { RunAnnouncementSender(ctx, options.Announcements, options.OperationTimeout, logger) })
 	}
 	defer func() {
 		stop()
@@ -163,4 +168,43 @@ func runNotificationSession(ctx context.Context, conn *amqp.Connection, o Worker
 		finished++
 	}
 	return first
+}
+
+// RunAnnouncementSender sends due announcement messages one at a time. The
+// per-shop gap and daily cap are enforced by the queue, so a short tick only
+// lets different shops progress in parallel; it never speeds up one shop.
+func RunAnnouncementSender(ctx context.Context, u *app.SendAnnouncements, timeout time.Duration, logger *slog.Logger) {
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop()
+	var maintained time.Time
+	for {
+		if time.Since(maintained) >= time.Minute {
+			operation, cancel := context.WithTimeout(ctx, timeout)
+			if err := u.Maintain(operation); err != nil && ctx.Err() == nil {
+				logger.Warn("announcement maintenance deferred")
+			} else {
+				maintained = time.Now()
+			}
+			cancel()
+		}
+		for i := 0; i < 20 && ctx.Err() == nil; i++ {
+			operation, cancel := context.WithTimeout(ctx, timeout)
+			sent, err := u.SendNext(operation)
+			cancel()
+			if err != nil {
+				if ctx.Err() == nil {
+					logger.Warn("announcement send deferred")
+				}
+				break
+			}
+			if !sent {
+				break
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
