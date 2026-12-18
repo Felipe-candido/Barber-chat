@@ -21,6 +21,8 @@ type subscriptionJSON struct {
 	Status            string            `json:"status"`
 	CancelAtPeriodEnd bool              `json:"cancel_at_period_end"`
 	CancelAt          *int64            `json:"cancel_at"`
+	TrialStart        *int64            `json:"trial_start"`
+	TrialEnd          *int64            `json:"trial_end"`
 	LatestInvoice     string            `json:"latest_invoice"`
 	CollectionMethod  string            `json:"collection_method"`
 	Currency          string            `json:"currency"`
@@ -239,7 +241,7 @@ func (c *Client) ReadSubscriptionSnapshot(ctx context.Context, target applicatio
 		status = domain.SubscriptionSuspended
 	}
 	result := application.SubscriptionSnapshot{ID: sub.ID, CustomerID: sub.Customer, PriceID: target.Attempt.PriceID, Status: status,
-		CancelAtPeriodEnd: sub.CancelAtPeriodEnd || (sub.CancelAt != nil && *sub.CancelAt > 0), Session: session}
+		CancelAtPeriodEnd: sub.CancelAtPeriodEnd || (sub.CancelAt != nil && *sub.CancelAt > 0), Session: session, Trial: trialWindow(sub)}
 	ids := []string{}
 	if sub.LatestInvoice != "" {
 		ids = append(ids, sub.LatestInvoice)
@@ -268,15 +270,26 @@ func localStatus(sub subscriptionJSON) domain.SubscriptionStatus {
 		return domain.SubscriptionSuspended
 	}
 	switch sub.Status {
-	case "active":
+	case "active", "trialing":
+		// A trialing subscription only grants access through its explicit
+		// trial window (see trialWindow), never from the status alone.
 		return domain.SubscriptionActive
 	case "past_due":
 		return domain.SubscriptionPastDue
 	case "incomplete":
 		return domain.SubscriptionPending
 	default:
-		return domain.SubscriptionSuspended // No trial/grace or unknown-state access.
+		return domain.SubscriptionSuspended // No grace or unknown-state access.
 	}
+}
+
+// trialWindow returns the provider's trial interval, or zero when absent or
+// malformed. It is stored separately from paid invoices.
+func trialWindow(sub subscriptionJSON) domain.Coverage {
+	if sub.TrialStart == nil || sub.TrialEnd == nil || *sub.TrialStart <= 0 || *sub.TrialEnd <= *sub.TrialStart || *sub.TrialEnd > 253402300799 {
+		return domain.Coverage{}
+	}
+	return domain.Coverage{From: time.Unix(*sub.TrialStart, 0).UTC(), Until: time.Unix(*sub.TrialEnd, 0).UTC()}
 }
 
 func confirmedInvoice(invoice invoiceJSON, priceID string, mode domain.BillingMode) application.ConfirmedInvoice {

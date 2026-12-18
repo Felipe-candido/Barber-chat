@@ -4,6 +4,7 @@ import { shopPathSegment } from "./config";
 const reasons = [
   "legacy_access",
   "subscribed",
+  "trial",
   "grace_period",
   "subscription_required",
   "payment_pending",
@@ -11,9 +12,11 @@ const reasons = [
   "subscription_suspended",
   "subscription_canceled",
 ] as const;
+// Reasons that come with access (and therefore a coverage deadline).
+const grantingReasons: readonly string[] = ["subscribed", "trial", "grace_period"];
 const blockers = [
   "operator_managed",
-  ...reasons.filter((value) => !["legacy_access", "subscribed", "grace_period"].includes(value)),
+  ...reasons.filter((value) => !["legacy_access", ...grantingReasons].includes(value)),
   "address_required",
   "service_required",
   "professional_required",
@@ -105,10 +108,8 @@ export function parseCommercialStatus(
           ready.professional &&
           ready.schedule) ||
       (sub.operation_allowed
-        ? sub.coverage_until === null ||
-          !["subscribed", "grace_period"].includes(String(sub.reason))
-        : sub.coverage_until !== null ||
-          ["subscribed", "grace_period"].includes(String(sub.reason)))
+        ? sub.coverage_until === null || !grantingReasons.includes(String(sub.reason))
+        : sub.coverage_until !== null || grantingReasons.includes(String(sub.reason)))
     )
       invalid();
   } else if (

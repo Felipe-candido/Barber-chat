@@ -118,7 +118,8 @@ func (h *CheckoutHandler) Offer(w http.ResponseWriter, r *http.Request) {
 		IntervalCount int       `json:"interval_count"`
 		LiveMode      bool      `json:"livemode"`
 		Recovering    bool      `json:"recovering"`
-	}{offer.ShopID, offer.OfferID, offer.PlanKey, offer.AmountCents, "BRL", "month", 1, offer.LiveMode, offer.Recovering})
+		TrialDays     int       `json:"trial_days"`
+	}{offer.ShopID, offer.OfferID, offer.PlanKey, offer.AmountCents, "BRL", "month", 1, offer.LiveMode, offer.Recovering, offer.TrialDays})
 }
 
 func (h *CheckoutHandler) writeError(w http.ResponseWriter, r *http.Request, err error) {

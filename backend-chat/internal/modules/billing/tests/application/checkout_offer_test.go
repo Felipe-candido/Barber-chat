@@ -13,7 +13,7 @@ func TestOfferConfirmationBindsTenantAndReviewedConditions(t *testing.T) {
 	if len(id) != 64 || id != original.ConfirmationID() {
 		t.Fatal("confirmation must be stable")
 	}
-	for _, field := range []string{"tenant", "plan", "price", "amount"} {
+	for _, field := range []string{"tenant", "plan", "price", "amount", "trial"} {
 		changed := original
 		switch field {
 		case "tenant":
@@ -24,6 +24,8 @@ func TestOfferConfirmationBindsTenantAndReviewedConditions(t *testing.T) {
 			changed.PriceID = "price_new"
 		case "amount":
 			changed.AmountCents++
+		case "trial":
+			changed.TrialDays = 7
 		}
 		if changed.ConfirmationID() == id {
 			t.Fatal("confirmation ignored", field)

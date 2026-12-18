@@ -89,8 +89,12 @@ func (p *checkoutProviderFake) CreateCheckoutSession(_ context.Context, a billin
 	}
 	p.requests[a.ID] = frozen
 	if _, ok := p.sessions[a.ID]; !ok {
+		total := int64(9900)
+		if a.TrialDays > 0 {
+			total = 0 // Nothing is due today during a trial.
+		}
 		p.sessions[a.ID] = billing.CheckoutSession{ID: "cs_test_" + strings.ReplaceAll(a.ID.String(), "-", ""), ShopID: a.ShopID, AttemptID: a.ID,
-			Currency: "brl", AmountSubtotal: 9900, AmountTotal: 9900,
+			Currency: "brl", AmountSubtotal: total, AmountTotal: total,
 			CustomerID: customer, URL: "https://checkout.stripe.com/c/pay/" + a.ID.String(), Status: "open", ExpiresAt: time.Now().Add(24 * time.Hour).UTC()}
 	}
 	session, lose, callback := p.sessions[a.ID], p.loseSession, p.afterCreate
@@ -208,6 +212,53 @@ func TestStripeCheckout(t *testing.T) {
 		offer, err := useCase(p, changed).Offer(ctx, input.Scope)
 		if err != nil || !offer.Recovering || offer.PriceID != plan.PriceID || offer.AmountCents != 9900 || offer.OfferID != input.OfferID {
 			t.Fatal(offer, err)
+		}
+	})
+	t.Run("trial is offered once per shop and frozen on the attempt", func(t *testing.T) {
+		trialPlan := plan
+		trialPlan.TrialDays = 7
+		input, p := fixture(), newCheckoutProviderFake()
+		uc := useCase(p, trialPlan)
+		offer, err := uc.Offer(ctx, input.Scope)
+		if err != nil || offer.TrialDays != 7 || offer.OfferID == input.OfferID {
+			t.Fatal(offer, err)
+		}
+		input.OfferID = offer.OfferID
+		result, err := uc.Execute(ctx, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var frozen int16
+		if err := pool.QueryRow(ctx, "SELECT trial_days FROM billing_checkout_attempts WHERE id=$1", result.AttemptID).Scan(&frozen); err != nil || frozen != 7 || p.requests[result.AttemptID].TrialDays != 7 {
+			t.Fatal("trial was not frozen on the attempt", frozen, err)
+		}
+		// Configuration changes cannot alter the frozen trial of a pending attempt.
+		offer, err = useCase(p, plan).Offer(ctx, input.Scope)
+		if err != nil || !offer.Recovering || offer.TrialDays != 7 || offer.OfferID != input.OfferID {
+			t.Fatal(offer, err)
+		}
+		if _, err := useCase(p, plan).Execute(ctx, input); err != nil {
+			t.Fatal("retry of a trial attempt failed", err)
+		}
+		// Shops without a trial still review the full amount due today.
+		plain := fixture()
+		if _, err := useCase(p, plan).Execute(ctx, plain); err != nil {
+			t.Fatal(err)
+		}
+		// A shop that already had a subscription, even canceled, gets no new trial.
+		returning := fixture()
+		customer := "cus_returning_" + strings.ReplaceAll(returning.Scope.ShopID.String(), "-", "")
+		exec("INSERT INTO billing_accounts(shop_id,stripe_mode,stripe_customer_id) VALUES ($1,'test',$2)", returning.Scope.ShopID, customer)
+		exec(`INSERT INTO billing_subscriptions(id,shop_id,stripe_customer_id,stripe_subscription_id,plan_key,status)
+			VALUES ($1,$2,$3,$4,'standard_monthly','canceled')`, uuid.New(), returning.Scope.ShopID, customer, "sub_"+strings.ReplaceAll(uuid.NewString(), "-", ""))
+		offer, err = useCase(newCheckoutProviderFake(), trialPlan).Offer(ctx, returning.Scope)
+		if err != nil || offer.TrialDays != 0 || offer.OfferID != returning.OfferID {
+			t.Fatal("returning shop received another trial", offer, err)
+		}
+		bad := trialPlan
+		bad.TrialDays = billing.MaxTrialDays + 1
+		if _, err := useCase(p, bad).Offer(ctx, fixture().Scope); !errors.Is(err, billing.ErrBillingNotConfigured) {
+			t.Fatal(err)
 		}
 	})
 	t.Run("access revoked during price lookup does not reveal the offer", func(t *testing.T) {
@@ -453,7 +504,7 @@ func TestStripeCheckout(t *testing.T) {
 			}
 			if actor == owner {
 				var body map[string]any
-				if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body) != 9 ||
+				if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body) != 10 || body["trial_days"] != float64(0) ||
 					body["shop_id"] != input.Scope.ShopID.String() || body["offer_id"] != input.OfferID ||
 					body["amount_cents"] != float64(9900) || body["currency"] != "BRL" || body["livemode"] != false {
 					t.Fatal("invalid public offer", body, err)

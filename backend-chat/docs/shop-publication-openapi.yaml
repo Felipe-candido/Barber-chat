@@ -114,7 +114,7 @@ components:
             status: {type: string, enum: [none, not_required, pending, active, past_due, suspended, canceled]}
             plan_key: {type: string, description: Local plan identifier; empty without a contract or for legacy access}
             operation_allowed: {type: boolean}
-            reason: {type: string, enum: [legacy_access, subscribed, grace_period, subscription_required, payment_pending, payment_required, subscription_suspended, subscription_canceled]}
+            reason: {type: string, enum: [legacy_access, subscribed, trial, grace_period, subscription_required, payment_pending, payment_required, subscription_suspended, subscription_canceled]}
             coverage_until:
               oneOf:
                 - {type: string, format: date-time}

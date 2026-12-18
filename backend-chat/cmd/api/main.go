@@ -186,7 +186,7 @@ func run(
 		return billingapp.CheckoutTx{Access: identitypostgres.NewBillingOwnerGuard(q), Shops: shopspostgres.NewResolver(q), Store: billingpostgres.NewCheckoutStoreForMode(q, billingdomain.BillingMode(cfg.StripeMode))}
 	})
 	checkoutHandler := billinghttp.NewCheckoutHandler(billingapp.NewStartCheckout(checkoutTx, checkoutProvider, billingapp.ClockFunc(time.Now),
-		billingapp.CheckoutPlan{Key: "standard_monthly", PriceID: cfg.StripeMonthlyPriceID, FrontendOrigin: cfg.FrontendOrigin, Mode: billingdomain.BillingMode(cfg.StripeMode)}), cfg.OperationTimeout, logger)
+		billingapp.CheckoutPlan{Key: "standard_monthly", PriceID: cfg.StripeMonthlyPriceID, FrontendOrigin: cfg.FrontendOrigin, Mode: billingdomain.BillingMode(cfg.StripeMode), TrialDays: cfg.StripeTrialDays}), cfg.OperationTimeout, logger)
 	var accountProvider identityapp.StaffAccountProvider
 	if cfg.SupabaseServiceRoleKey != "" {
 		accountProvider, err = supabase.NewAdminClient(cfg.SupabaseURL, cfg.SupabaseServiceRoleKey, cfg.FrontendOrigin, nil)

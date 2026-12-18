@@ -61,7 +61,7 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [shop_id, offer_id, plan_key, amount_cents, currency, interval, interval_count, livemode, recovering]
+                required: [shop_id, offer_id, plan_key, amount_cents, currency, interval, interval_count, livemode, recovering, trial_days]
                 properties:
                   shop_id: {type: string, format: uuid}
                   offer_id: {type: string, pattern: '^[a-f0-9]{64}$'}
@@ -72,6 +72,7 @@ paths:
                   interval_count: {type: integer, const: 1}
                   livemode: {type: boolean, description: True only for explicitly configured live billing}
                   recovering: {type: boolean}
+                  trial_days: {type: integer, minimum: 0, maximum: 730, description: Free days before the first charge; 0 when the shop already had a subscription or trials are disabled.}
         '401': {$ref: './openapi.yaml#/components/responses/Unauthorized'}
         '403': {$ref: './openapi.yaml#/components/responses/Forbidden'}
         '409': {description: billing_not_required, subscription_exists, checkout_confirmation_pending, checkout_requires_review or checkout_offer_changed}

@@ -93,6 +93,14 @@ func TestBillingFoundation(t *testing.T) {
 	if !ok {
 		t.Fatal("webhook migration missing Down")
 	}
+	trialContents, err := os.ReadFile(filepath.Join("..", "..", "db", "migrations", "00042_billing_trial.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	trialUp, trialDown, ok := strings.Cut(string(trialContents), "-- +goose Down")
+	if !ok {
+		t.Fatal("trial migration missing Down")
+	}
 	shopA, shopB, userID := uuid.New(), uuid.New(), uuid.New()
 	exec("INSERT INTO shops(id,name,slug) VALUES ($1,'Existing','billing-existing'),($2,'Other','billing-other')", shopA, shopB)
 	exec("INSERT INTO users(id,display_name) VALUES ($1,'Existing owner')", userID)
@@ -105,6 +113,7 @@ func TestBillingFoundation(t *testing.T) {
 	ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;`)
 	exec(billingUp)
 	exec(reconciliationUp)
+	exec(trialUp)
 	var active, publication, owner bool
 	if err := tx.QueryRow(ctx, `SELECT s.active,s.publication_requested,m.active AND m.role='owner'
 		FROM shops s JOIN shop_memberships m ON m.shop_id=s.id WHERE s.id=$1`, shopA).Scan(&active, &publication, &owner); err != nil {
@@ -241,10 +250,12 @@ func TestBillingFoundation(t *testing.T) {
 	})
 	t.Run("rollback refuses commercial data", func(t *testing.T) { expectSQLState("P0001", billingDown) })
 	exec("ROLLBACK TO SAVEPOINT empty_billing; RELEASE SAVEPOINT empty_billing")
+	exec(trialDown)
 	exec(reconciliationDown)
 	exec(billingDown)
 	exec(billingUp)
 	exec(reconciliationUp)
+	exec(trialUp)
 	if read(shopA).Entitlement.Reason != domain.AccessSubscriptionRequired {
 		t.Fatal("reapplied migration unexpectedly activated shop")
 	}

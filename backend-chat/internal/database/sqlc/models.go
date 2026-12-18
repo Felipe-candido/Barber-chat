@@ -130,6 +130,7 @@ type BillingCheckoutAttempt struct {
 	StripePriceID   pgtype.Text        `json:"stripe_price_id"`
 	ReturnUrl       pgtype.Text        `json:"return_url"`
 	CheckoutUrl     pgtype.Text        `json:"checkout_url"`
+	TrialDays       int16              `json:"trial_days"`
 }
 
 type BillingEnvironment struct {
@@ -167,6 +168,8 @@ type BillingSubscription struct {
 	ReconciliationProtocol int16              `json:"reconciliation_protocol"`
 	CheckoutAttemptID      pgtype.UUID        `json:"checkout_attempt_id"`
 	StripePriceID          pgtype.Text        `json:"stripe_price_id"`
+	TrialFrom              pgtype.Timestamptz `json:"trial_from"`
+	TrialUntil             pgtype.Timestamptz `json:"trial_until"`
 }
 
 type BillingWebhookEvent struct {

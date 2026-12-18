@@ -51,21 +51,30 @@ type CheckoutOffer struct {
 	ShopID                    uuid.UUID
 	PlanKey, PriceID, OfferID string
 	AmountCents               int64
-	Recovering                bool
+	// TrialDays is 0 when the shop is not eligible or trials are disabled.
+	TrialDays  int
+	Recovering bool
 }
 
 type CheckoutOfferState struct {
 	HasSubscription bool
+	// HadSubscription includes canceled contracts: one trial per shop.
+	HadSubscription bool
 	Account         *CheckoutAccount
 	Attempt         *CheckoutAttempt
 }
 
-// Only server configuration selects the price and return origin. The price is
-// checked against Stripe before creating a Session: monthly BRL, no trial.
+// Only server configuration selects the price, trial and return origin. The
+// price is checked against Stripe before creating a Session: monthly BRL, no
+// price-level trial. A trial is requested on the Session from TrialDays.
 type CheckoutPlan struct {
 	Key, PriceID, FrontendOrigin string
 	Mode                         domain.BillingMode
+	TrialDays                    int
 }
+
+// MaxTrialDays mirrors the database check and Stripe's own limit.
+const MaxTrialDays = 730
 
 type CheckoutShop struct {
 	ShopID      uuid.UUID
@@ -90,6 +99,7 @@ type CheckoutAttempt struct {
 	State, SessionID string
 	CreatedAt        time.Time
 	Protocol         int16
+	TrialDays        int
 }
 
 // A provider-neutral projection; transport-specific JSON stays in the adapter.
