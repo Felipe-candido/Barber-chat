@@ -1,5 +1,14 @@
 # Tarefa: teste grátis de 7 dias e mensalidade de R$ 39,90
 
+> **Status (18/12/2026): implementado.** Ver ADR 0056. Resumo:
+> - `STRIPE_TRIAL_DAYS=7` no `.env` da API liga o teste (0 desliga). Migration `00042_billing_trial.sql`.
+> - Cartão obrigatório no checkout; um teste por barbearia (qualquer assinatura anterior bloqueia).
+> - `trialing` libera acesso só dentro de `trial_from/trial_until`; motivo `trial` no status comercial.
+> - Ainda não feito: tratamento do evento `customer.subscription.trial_will_end` (a Stripe já
+>   manda o e-mail de aviso se ativado em Settings → Billing → Subscriptions and emails).
+>
+> O texto abaixo é o pedido original, mantido como histórico.
+
 Pedido do dono do produto (10/11/2026). Escrito para o Codex implementar no backend.
 
 ## O que o produto precisa

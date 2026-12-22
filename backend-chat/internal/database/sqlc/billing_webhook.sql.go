@@ -65,7 +65,7 @@ INSERT INTO public.billing_subscriptions
     (id,shop_id,stripe_customer_id,stripe_subscription_id,plan_key,status,reconciliation_protocol,checkout_attempt_id,stripe_price_id)
 VALUES ($1,$2,$3,$4,$5,$6,1,$7,$8)
 ON CONFLICT (stripe_subscription_id) DO UPDATE SET status=EXCLUDED.status,paid_from=NULL,paid_until=NULL,
-    grace_until=NULL,cancel_at_period_end=FALSE,updated_at=now()
+    trial_from=NULL,trial_until=NULL,grace_until=NULL,cancel_at_period_end=FALSE,updated_at=now()
 WHERE billing_subscriptions.shop_id=EXCLUDED.shop_id AND billing_subscriptions.stripe_customer_id=EXCLUDED.stripe_customer_id
     AND billing_subscriptions.checkout_attempt_id=EXCLUDED.checkout_attempt_id AND billing_subscriptions.stripe_price_id=EXCLUDED.stripe_price_id
     AND billing_subscriptions.reconciliation_protocol=1
@@ -402,7 +402,7 @@ func (q *Queries) StartBillingReceiptAttempt(ctx context.Context, arg StartBilli
 
 const updateReconciledSubscription = `-- name: UpdateReconciledSubscription :execrows
 UPDATE public.billing_subscriptions SET status=$3,paid_from=$4,paid_until=$5,cancel_at_period_end=$6,
-    grace_until=NULL,version=version+1,updated_at=now()
+    trial_from=$7,trial_until=$8,grace_until=NULL,version=version+1,updated_at=now()
 WHERE shop_id=$1 AND stripe_subscription_id=$2 AND reconciliation_protocol=1
 `
 
@@ -413,6 +413,8 @@ type UpdateReconciledSubscriptionParams struct {
 	PaidFrom             pgtype.Timestamptz `json:"paid_from"`
 	PaidUntil            pgtype.Timestamptz `json:"paid_until"`
 	CancelAtPeriodEnd    bool               `json:"cancel_at_period_end"`
+	TrialFrom            pgtype.Timestamptz `json:"trial_from"`
+	TrialUntil           pgtype.Timestamptz `json:"trial_until"`
 }
 
 func (q *Queries) UpdateReconciledSubscription(ctx context.Context, arg UpdateReconciledSubscriptionParams) (int64, error) {
@@ -423,6 +425,8 @@ func (q *Queries) UpdateReconciledSubscription(ctx context.Context, arg UpdateRe
 		arg.PaidFrom,
 		arg.PaidUntil,
 		arg.CancelAtPeriodEnd,
+		arg.TrialFrom,
+		arg.TrialUntil,
 	)
 	if err != nil {
 		return 0, err

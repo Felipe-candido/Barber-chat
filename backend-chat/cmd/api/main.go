@@ -186,7 +186,7 @@ func run(
 		return billingapp.CheckoutTx{Access: identitypostgres.NewBillingOwnerGuard(q), Shops: shopspostgres.NewResolver(q), Store: billingpostgres.NewCheckoutStoreForMode(q, billingdomain.BillingMode(cfg.StripeMode))}
 	})
 	checkoutHandler := billinghttp.NewCheckoutHandler(billingapp.NewStartCheckout(checkoutTx, checkoutProvider, billingapp.ClockFunc(time.Now),
-		billingapp.CheckoutPlan{Key: "standard_monthly", PriceID: cfg.StripeMonthlyPriceID, FrontendOrigin: cfg.FrontendOrigin, Mode: billingdomain.BillingMode(cfg.StripeMode)}), cfg.OperationTimeout, logger)
+		billingapp.CheckoutPlan{Key: "standard_monthly", PriceID: cfg.StripeMonthlyPriceID, FrontendOrigin: cfg.FrontendOrigin, Mode: billingdomain.BillingMode(cfg.StripeMode), TrialDays: cfg.StripeTrialDays}), cfg.OperationTimeout, logger)
 	var accountProvider identityapp.StaffAccountProvider
 	if cfg.SupabaseServiceRoleKey != "" {
 		accountProvider, err = supabase.NewAdminClient(cfg.SupabaseURL, cfg.SupabaseServiceRoleKey, cfg.FrontendOrigin, nil)
@@ -299,6 +299,10 @@ func run(
 	messages := notificationsapp.NewManageBookingMessages(deliveryTx, deliver, cfg.NotificationDeliveryEnabled)
 	settings := notificationsapp.NewManageNotificationSettings(notificationspg.NewSettings(connectionRepository), cfg.NotificationDeliveryEnabled, cfg.NotificationAutomaticEnabled)
 	notificationHandler := notificationshttp.NewMessageHandler(settings, messages, shopspostgres.NewMessageShops(queries), cfg.NotificationDeliveryEnabled, cfg.OperationTimeout)
+	// Announcements are sent by the worker; the API only records them.
+	announcements := notificationsapp.NewManageAnnouncements(notificationspg.NewAnnouncements(connectionRepository),
+		cfg.NotificationDeliveryEnabled && cfg.NotificationAutomaticEnabled && notificationSender != nil)
+	announcementHandler := notificationshttp.NewAnnouncementHandler(announcements, cfg.OperationTimeout)
 	bookingConfirmation := notificationsinfra.NewBookingConfirmation(messages)
 	bookingHandler.WithBookingConfirmation(bookingConfirmation)
 	appointmentEditHandler.WithBookingConfirmation(bookingConfirmation)
@@ -306,6 +310,7 @@ func run(
 		AppEnvironment:    cfg.AppEnvironment,
 		TrustedProxyCIDRs: cfg.TrustedProxyCIDRs,
 		Notifications:     notificationHandler,
+		Announcements:     announcementHandler,
 		Contacts:          contactHandler,
 		WhatsApp:          connectionHandler, EvolutionWebhookEnabled: connectionProvider != nil,
 		CheckDB:                pool.Ping,

@@ -42,13 +42,16 @@ type ConfirmedInvoice struct {
 	ID, PriceID string
 	Eligible    bool
 	Period      domain.Coverage
-	AmountPaid  int64
+	// Zero only for an invoice fully covered by a coupon.
+	AmountPaid int64
 }
 
 type SubscriptionSnapshot struct {
 	ID, CustomerID, PriceID string
 	Status                  domain.SubscriptionStatus
 	CancelAtPeriodEnd       bool
-	Session                 CheckoutSession
-	Invoices                []ConfirmedInvoice
+	// Trial is the provider's free window; zero when the subscription has none.
+	Trial    domain.Coverage
+	Session  CheckoutSession
+	Invoices []ConfirmedInvoice
 }

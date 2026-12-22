@@ -32,6 +32,7 @@ type HandlerConfig struct {
 	Contacts                *customershttp.ContactHandler
 	WhatsApp                *notificationshttp.ConnectionHandler
 	Notifications           *notificationshttp.MessageHandler
+	Announcements           *notificationshttp.AnnouncementHandler
 	EvolutionWebhookEnabled bool
 	CheckDB                 func(context.Context) error
 	Catalog                 *cataloghttp.Handler
@@ -160,6 +161,14 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 		router.With(authenticate, shopAccess, accessmiddleware.OwnerOnly, limits.Guard("connection", 60, 30)).Post(base+"/connect", cfg.WhatsApp.Connect)
 		router.Options(base+"/disconnect", accessmiddleware.Preflight(http.MethodPost))
 		router.With(authenticate, shopAccess, accessmiddleware.OwnerOnly, limits.Guard("connection", 60, 30)).Post(base+"/disconnect", cfg.WhatsApp.Disconnect)
+	}
+	if cfg.Announcements != nil {
+		base := "/api/v1/admin/shops/{slug}/whatsapp/announcements"
+		router.Options(base, accessmiddleware.Preflight(http.MethodGet, http.MethodPost))
+		router.With(authenticate, shopAccess, accessmiddleware.OwnerOnly).Get(base, cfg.Announcements.List)
+		router.With(authenticate, shopAccess, accessmiddleware.OwnerOnly, limits.Guard("announcements", 20, 10)).Post(base, cfg.Announcements.Create)
+		router.Options(base+"/{announcementID}/cancel", accessmiddleware.Preflight(http.MethodPost))
+		router.With(authenticate, shopAccess, accessmiddleware.OwnerOnly, limits.Guard("announcements", 20, 10)).Post(base+"/{announcementID}/cancel", cfg.Announcements.Cancel)
 	}
 	if cfg.Reporting != nil {
 		base := "/api/v1/admin/shops/{slug}/reports/activity"

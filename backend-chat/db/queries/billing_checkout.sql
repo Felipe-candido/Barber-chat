@@ -13,14 +13,14 @@ SELECT EXISTS(SELECT 1 FROM public.billing_subscriptions WHERE shop_id = $1 AND 
 SELECT id, shop_id, intent, plan_key, state, created_at, protocol_version,
     COALESCE(stripe_price_id, '')::text AS price_id,
     COALESCE(return_url, '')::text AS return_url,
-    COALESCE(stripe_session_id, '')::text AS session_id
+    COALESCE(stripe_session_id, '')::text AS session_id, trial_days
 FROM public.billing_checkout_attempts WHERE shop_id = $1 AND state IN ('preparing', 'open', 'review')
 FOR UPDATE;
 
 -- name: InsertBillingCheckout :exec
 INSERT INTO public.billing_checkout_attempts
-    (id, shop_id, intent, plan_key, state, created_at, protocol_version, stripe_price_id, return_url)
-VALUES ($1, $2, $3, $4, 'preparing', $5, 1, $6, $7);
+    (id, shop_id, intent, plan_key, state, created_at, protocol_version, stripe_price_id, return_url, trial_days)
+VALUES ($1, $2, $3, $4, 'preparing', $5, 1, $6, $7, $8);
 
 -- name: LinkBillingCheckoutCustomer :execrows
 UPDATE public.billing_accounts SET stripe_customer_id = sqlc.arg(customer_id), updated_at = now()

@@ -17,6 +17,7 @@ import { useUnsavedSettings } from "@/hooks/use-unsaved-settings";
 import { Alert, Button, SelectField, TextField } from "../ui";
 import styles from "./shop-settings.module.css";
 import local from "./whatsapp-settings.module.css";
+import { WhatsAppAnnouncements } from "./whatsapp-announcements";
 import { WhatsAppDashboard, WhatsAppTemplates } from "./whatsapp-messages";
 
 const labels: Record<WhatsAppConnection["state"], string> = {
@@ -241,175 +242,183 @@ export function WhatsAppSettings({
     }
   }
   return (
-    <section className={styles.section} aria-labelledby="whatsapp-title">
-      <div className={local.heading}>
-        <MessageCircle size={22} aria-hidden="true" />
-        <h2 id="whatsapp-title">WhatsApp da barbearia</h2>
-      </div>
-      <p>Um número para confirmações e lembretes de todos os profissionais da unidade.</p>
-      {loading && <p role="status">Consultando conexão e preferências…</p>}
-      {error && <Alert tone="error">{error}</Alert>}
-      {notice && <p role="status">{notice}</p>}
-      {uncertain && (
-        <Alert tone="warning">
-          A ação pode ter sido concluída. Confira o estado antes de solicitar outra operação.
-        </Alert>
-      )}
-      <div className={local.stack}>
-        {connection && (
-          <>
-            <div
-              className={local.status}
-              data-connected={connection.state === "connected" && !connection.stale}
-            >
-              <span aria-hidden="true" />
-              {labels[connection.state]}
-              {connection.stale && connection.state !== "not_configured"
-                ? " · verificação desatualizada"
-                : ""}
-            </div>
-            <p className={local.muted}>
-              {connection.verified_at
-                ? "Última verificação: " + new Date(connection.verified_at).toLocaleString("pt-BR")
-                : "Ainda sem verificação de conexão."}
-            </p>
-            {!connection.provider_configured && (
-              <Alert tone="warning">
-                Fale com o suporte para ativar o WhatsApp da sua barbearia.
-              </Alert>
-            )}
-          </>
-        )}
-        <div className={styles.actions}>
-          <Button
-            variant="secondary"
-            disabled={busy || loading || uncertain || !connection?.provider_configured}
-            onClick={() => void command("connect")}
-          >
-            {qr
-              ? "Gerar outro QR"
-              : connection?.state === "connected"
-                ? "Atualizar conexão"
-                : "Conectar WhatsApp"}
-          </Button>
-          <Button
-            variant="quiet"
-            disabled={busy || loading || uncertain || !connection?.desired_connected}
-            onClick={() => {
-              if (
-                window.confirm(
-                  "Desconectar o WhatsApp desta barbearia? Os próximos envios ficarão indisponíveis até reconectar.",
-                )
-              )
-                void command("disconnect");
-            }}
-          >
-            Desconectar
-          </Button>
-          <Button
-            variant="quiet"
-            disabled={busy || loading}
-            onClick={() => {
-              if (
-                !dirty ||
-                window.confirm("Consultar novamente e descartar preferências não salvas?")
-              )
-                void refresh();
-            }}
-          >
-            <RefreshCw size={16} aria-hidden="true" />
-            Conferir estado
-          </Button>
+    <>
+      <section className={styles.section} aria-labelledby="whatsapp-title">
+        <div className={local.heading}>
+          <MessageCircle size={22} aria-hidden="true" />
+          <h2 id="whatsapp-title">WhatsApp da barbearia</h2>
         </div>
-        {qr && (
-          <div className={local.qr}>
-            <img
-              src={qr.png}
-              width={256}
-              height={256}
-              alt="QR code para conectar o WhatsApp da barbearia"
-            />
-            <p>Escaneie com o WhatsApp. O QR é temporário e aparece somente para o proprietário.</p>
-            <Button variant="quiet" onClick={() => setQR(null)}>
-              Ocultar QR
-            </Button>
-          </div>
+        <p>Um número para confirmações e lembretes de todos os profissionais da unidade.</p>
+        {loading && <p role="status">Consultando conexão e preferências…</p>}
+        {error && <Alert tone="error">{error}</Alert>}
+        {notice && <p role="status">{notice}</p>}
+        {uncertain && (
+          <Alert tone="warning">
+            A ação pode ter sido concluída. Confira o estado antes de solicitar outra operação.
+          </Alert>
         )}
-        {draft && settings && (
-          <form
-            className={local.stack}
-            onSubmit={(event) => {
-              event.preventDefault();
-              void command("save");
-            }}
-          >
-            <label className={local.check}>
-              <input
-                type="checkbox"
-                checked={draft.enabled}
-                disabled={busy || uncertain || !draft.delivery_available}
-                onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })}
-              />
-              <span>
-                Enviar confirmação e disponibilizar lembrete aos clientes que autorizarem.
-              </span>
-            </label>
-            {!draft.delivery_available && (
+        <div className={local.stack}>
+          {connection && (
+            <>
+              <div
+                className={local.status}
+                data-connected={connection.state === "connected" && !connection.stale}
+              >
+                <span aria-hidden="true" />
+                {labels[connection.state]}
+                {connection.stale && connection.state !== "not_configured"
+                  ? " · verificação desatualizada"
+                  : ""}
+              </div>
               <p className={local.muted}>
-                O envio pelo WhatsApp ainda não está disponível. Fale com o suporte para ativar.
+                {connection.verified_at
+                  ? "Última verificação: " +
+                    new Date(connection.verified_at).toLocaleString("pt-BR")
+                  : "Ainda sem verificação de conexão."}
               </p>
-            )}
-            <SelectField
-              label="Forma de enviar o lembrete"
-              value={draft.delivery_mode}
-              disabled={busy || uncertain}
-              onChange={(e) => {
-                setReminderError("");
-                setDraft({ ...draft, delivery_mode: e.target.value as "request" | "automatic" });
+              {!connection.provider_configured && (
+                <Alert tone="warning">
+                  Fale com o suporte para ativar o WhatsApp da sua barbearia.
+                </Alert>
+              )}
+            </>
+          )}
+          <div className={styles.actions}>
+            <Button
+              variant="secondary"
+              disabled={busy || loading || uncertain || !connection?.provider_configured}
+              onClick={() => void command("connect")}
+            >
+              {qr
+                ? "Gerar outro QR"
+                : connection?.state === "connected"
+                  ? "Atualizar conexão"
+                  : "Conectar WhatsApp"}
+            </Button>
+            <Button
+              variant="quiet"
+              disabled={busy || loading || uncertain || !connection?.desired_connected}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Desconectar o WhatsApp desta barbearia? Os próximos envios ficarão indisponíveis até reconectar.",
+                  )
+                )
+                  void command("disconnect");
               }}
             >
-              <option value="request">Manual, pelo botão na agenda</option>
-              <option value="automatic" disabled={!draft.automatic_available}>
-                Automático, antes do atendimento
-              </option>
-            </SelectField>
-            {draft.delivery_mode === "automatic" && (
-              <TextField
-                label="Antecedência do lembrete (horas)"
-                inputMode="decimal"
-                required
-                value={
-                  reminderHours ?? reminderHoursFormat.format(draft.reminder_lead_minutes / 60)
-                }
+              Desconectar
+            </Button>
+            <Button
+              variant="quiet"
+              disabled={busy || loading}
+              onClick={() => {
+                if (
+                  !dirty ||
+                  window.confirm("Consultar novamente e descartar preferências não salvas?")
+                )
+                  void refresh();
+              }}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              Conferir estado
+            </Button>
+          </div>
+          {qr && (
+            <div className={local.qr}>
+              <img
+                src={qr.png}
+                width={256}
+                height={256}
+                alt="QR code para conectar o WhatsApp da barbearia"
+              />
+              <p>
+                Escaneie com o WhatsApp. O QR é temporário e aparece somente para o proprietário.
+              </p>
+              <Button variant="quiet" onClick={() => setQR(null)}>
+                Ocultar QR
+              </Button>
+            </div>
+          )}
+          {draft && settings && (
+            <form
+              className={local.stack}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void command("save");
+              }}
+            >
+              <label className={local.check}>
+                <input
+                  type="checkbox"
+                  checked={draft.enabled}
+                  disabled={busy || uncertain || !draft.delivery_available}
+                  onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })}
+                />
+                <span>
+                  Enviar confirmação e disponibilizar lembrete aos clientes que autorizarem.
+                </span>
+              </label>
+              {!draft.delivery_available && (
+                <p className={local.muted}>
+                  O envio pelo WhatsApp ainda não está disponível. Fale com o suporte para ativar.
+                </p>
+              )}
+              <SelectField
+                label="Forma de enviar o lembrete"
+                value={draft.delivery_mode}
                 disabled={busy || uncertain}
                 onChange={(e) => {
-                  setReminderHours(e.target.value);
                   setReminderError("");
+                  setDraft({ ...draft, delivery_mode: e.target.value as "request" | "automatic" });
                 }}
-                onBlur={() => {
-                  if (reminderMinutes === null) setReminderError(invalidReminderHours);
-                }}
-                error={reminderError}
-                hint="Use 24 para um dia antes ou 1,5 para uma hora e meia."
+              >
+                <option value="request">Manual, pelo botão na agenda</option>
+                <option value="automatic" disabled={!draft.automatic_available}>
+                  Automático, antes do atendimento
+                </option>
+              </SelectField>
+              {draft.delivery_mode === "automatic" && (
+                <TextField
+                  label="Antecedência do lembrete (horas)"
+                  inputMode="decimal"
+                  required
+                  value={
+                    reminderHours ?? reminderHoursFormat.format(draft.reminder_lead_minutes / 60)
+                  }
+                  disabled={busy || uncertain}
+                  onChange={(e) => {
+                    setReminderHours(e.target.value);
+                    setReminderError("");
+                  }}
+                  onBlur={() => {
+                    if (reminderMinutes === null) setReminderError(invalidReminderHours);
+                  }}
+                  error={reminderError}
+                  hint="Use 24 para um dia antes ou 1,5 para uma hora e meia."
+                />
+              )}
+              <p className={local.muted}>
+                O modo e a antecedência valem para novos agendamentos. Desativar os envios bloqueia
+                também as mensagens pendentes. Agendamentos sem autorização continuam funcionando e
+                exibindo o código na tela.
+              </p>
+              <WhatsAppTemplates
+                value={draft.templates ?? {}}
+                disabled={busy || uncertain}
+                onChange={(templates) => setDraft({ ...draft, templates })}
               />
-            )}
-            <p className={local.muted}>
-              O modo e a antecedência valem para novos agendamentos. Desativar os envios bloqueia
-              também as mensagens pendentes. Agendamentos sem autorização continuam funcionando e
-              exibindo o código na tela.
-            </p>
-            <WhatsAppTemplates
-              value={draft.templates ?? {}}
-              disabled={busy || uncertain}
-              onChange={(templates) => setDraft({ ...draft, templates })}
-            />
-            <Button type="submit" disabled={!dirty || busy || uncertain} loading={busy}>
-              Salvar preferências de WhatsApp
-            </Button>
-          </form>
-        )}
-        <WhatsAppDashboard scope={scope} connection={connection} />
-      </div>
-    </section>
+              <Button type="submit" disabled={!dirty || busy || uncertain} loading={busy}>
+                Salvar preferências de WhatsApp
+              </Button>
+            </form>
+          )}
+          <WhatsAppDashboard scope={scope} connection={connection} />
+        </div>
+      </section>
+      <section className={styles.section} aria-labelledby="announcements-title">
+        <WhatsAppAnnouncements scope={scope} />
+      </section>
+    </>
   );
 }

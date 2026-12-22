@@ -48,7 +48,7 @@ func (s *CheckoutStore) ReadCheckoutOfferState(ctx context.Context, shopID uuid.
 	if err != nil {
 		return application.CheckoutOfferState{}, err
 	}
-	state := application.CheckoutOfferState{HasSubscription: row.HasSubscription}
+	state := application.CheckoutOfferState{HasSubscription: row.HasSubscription, HadSubscription: row.HadSubscription}
 	if row.AccountMode != "" {
 		created, err := optionalTime(row.AccountCreatedAt)
 		if err != nil {
@@ -62,7 +62,7 @@ func (s *CheckoutStore) ReadCheckoutOfferState(ctx context.Context, shopID uuid.
 			return state, err
 		}
 		state.Attempt = &application.CheckoutAttempt{ID: row.AttemptID, ShopID: shopID, Protocol: row.ProtocolVersion, Intent: domain.CheckoutIntent(row.Intent),
-			PlanKey: row.PlanKey, PriceID: row.PriceID, State: row.State, SessionID: row.SessionID, CreatedAt: created}
+			PlanKey: row.PlanKey, PriceID: row.PriceID, State: row.State, SessionID: row.SessionID, CreatedAt: created, TrialDays: int(row.TrialDays)}
 	}
 	return state, nil
 }
@@ -100,12 +100,13 @@ func (s *CheckoutStore) FindPendingCheckout(ctx context.Context, shopID uuid.UUI
 	}
 	return application.CheckoutAttempt{ID: row.ID, ShopID: row.ShopID, Intent: domain.CheckoutIntent(row.Intent),
 		PlanKey: row.PlanKey, PriceID: row.PriceID, ReturnURL: row.ReturnUrl,
-		State: row.State, SessionID: row.SessionID, CreatedAt: created, Protocol: row.ProtocolVersion}, true, nil
+		State: row.State, SessionID: row.SessionID, CreatedAt: created, Protocol: row.ProtocolVersion, TrialDays: int(row.TrialDays)}, true, nil
 }
 
 func (s *CheckoutStore) InsertCheckout(ctx context.Context, a application.CheckoutAttempt) error {
 	return s.queries.InsertBillingCheckout(ctx, db.InsertBillingCheckoutParams{ID: a.ID, ShopID: a.ShopID, Intent: string(a.Intent),
-		PlanKey: a.PlanKey, CreatedAt: pgtype.Timestamptz{Time: a.CreatedAt, Valid: true}, StripePriceID: checkoutText(a.PriceID), ReturnUrl: checkoutText(a.ReturnURL)})
+		PlanKey: a.PlanKey, CreatedAt: pgtype.Timestamptz{Time: a.CreatedAt, Valid: true}, StripePriceID: checkoutText(a.PriceID), ReturnUrl: checkoutText(a.ReturnURL),
+		TrialDays: int16(a.TrialDays)})
 }
 
 func (s *CheckoutStore) LinkCheckoutCustomer(ctx context.Context, shopID uuid.UUID, customerID string) (bool, error) {

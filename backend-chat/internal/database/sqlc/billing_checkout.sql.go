@@ -31,7 +31,7 @@ const findPendingBillingCheckout = `-- name: FindPendingBillingCheckout :one
 SELECT id, shop_id, intent, plan_key, state, created_at, protocol_version,
     COALESCE(stripe_price_id, '')::text AS price_id,
     COALESCE(return_url, '')::text AS return_url,
-    COALESCE(stripe_session_id, '')::text AS session_id
+    COALESCE(stripe_session_id, '')::text AS session_id, trial_days
 FROM public.billing_checkout_attempts WHERE shop_id = $1 AND state IN ('preparing', 'open', 'review')
 FOR UPDATE
 `
@@ -47,6 +47,7 @@ type FindPendingBillingCheckoutRow struct {
 	PriceID         string             `json:"price_id"`
 	ReturnUrl       string             `json:"return_url"`
 	SessionID       string             `json:"session_id"`
+	TrialDays       int16              `json:"trial_days"`
 }
 
 func (q *Queries) FindPendingBillingCheckout(ctx context.Context, shopID uuid.UUID) (FindPendingBillingCheckoutRow, error) {
@@ -63,6 +64,7 @@ func (q *Queries) FindPendingBillingCheckout(ctx context.Context, shopID uuid.UU
 		&i.PriceID,
 		&i.ReturnUrl,
 		&i.SessionID,
+		&i.TrialDays,
 	)
 	return i, err
 }
@@ -80,8 +82,8 @@ func (q *Queries) HasCurrentBillingSubscription(ctx context.Context, shopID uuid
 
 const insertBillingCheckout = `-- name: InsertBillingCheckout :exec
 INSERT INTO public.billing_checkout_attempts
-    (id, shop_id, intent, plan_key, state, created_at, protocol_version, stripe_price_id, return_url)
-VALUES ($1, $2, $3, $4, 'preparing', $5, 1, $6, $7)
+    (id, shop_id, intent, plan_key, state, created_at, protocol_version, stripe_price_id, return_url, trial_days)
+VALUES ($1, $2, $3, $4, 'preparing', $5, 1, $6, $7, $8)
 `
 
 type InsertBillingCheckoutParams struct {
@@ -92,6 +94,7 @@ type InsertBillingCheckoutParams struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 	StripePriceID pgtype.Text        `json:"stripe_price_id"`
 	ReturnUrl     pgtype.Text        `json:"return_url"`
+	TrialDays     int16              `json:"trial_days"`
 }
 
 func (q *Queries) InsertBillingCheckout(ctx context.Context, arg InsertBillingCheckoutParams) error {
@@ -103,6 +106,7 @@ func (q *Queries) InsertBillingCheckout(ctx context.Context, arg InsertBillingCh
 		arg.CreatedAt,
 		arg.StripePriceID,
 		arg.ReturnUrl,
+		arg.TrialDays,
 	)
 	return err
 }

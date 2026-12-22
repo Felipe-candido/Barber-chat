@@ -250,6 +250,100 @@ func TestStripeWebhook(t *testing.T) {
 			t.Fatal("unpaid active state granted access")
 		}
 	})
+	t.Run("trial grants access only inside its window and payment continues it", func(t *testing.T) {
+		p, a := fixture()
+		now := time.Now().UTC().Truncate(time.Second)
+		trial := domain.Coverage{From: now.Add(-time.Hour), Until: now.Add(7 * 24 * time.Hour)}
+		zero := p.snapshot.Invoices[0]
+		zero.Eligible, zero.AmountPaid, zero.Period = false, 0, domain.Coverage{}
+		p.snapshot.Invoices = []billing.ConfirmedInvoice{zero}
+		p.snapshot.Trial = trial
+		if w := deliver(p, event(p, "subscription"), true); w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		got := entitlement(a.ShopID, now)
+		if !got.Allowed || got.Reason != domain.AccessTrial || !got.Until.Equal(trial.Until) {
+			t.Fatal("trial did not grant access", got)
+		}
+		if after := entitlement(a.ShopID, trial.Until); after.Allowed || after.Reason != domain.AccessPaymentRequired {
+			t.Fatal("trial granted access after it ended", after)
+		}
+		var paid int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM billing_paid_invoices WHERE shop_id=$1 AND eligible", a.ShopID).Scan(&paid); err != nil || paid != 0 {
+			t.Fatal("zero trial invoice was recorded as payment", paid, err)
+		}
+		// First real charge at the end of the trial.
+		first := billing.ConfirmedInvoice{ID: zero.ID + "first", PriceID: a.PriceID, Eligible: true, AmountPaid: 3990, Period: domain.Coverage{From: trial.Until, Until: trial.Until.Add(30 * 24 * time.Hour)}}
+		p.snapshot.Invoices = []billing.ConfirmedInvoice{first}
+		if w := deliver(p, event(p, "invoice"), true); w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		if got := entitlement(a.ShopID, trial.Until); !got.Allowed || got.Reason != domain.AccessSubscribed || !got.Until.Equal(first.Period.Until) {
+			t.Fatal("paid month after trial incorrect", got)
+		}
+		if got := entitlement(a.ShopID, now); !got.Allowed || got.Reason != domain.AccessTrial || !got.Until.Equal(first.Period.Until) {
+			t.Fatal("trial and paid month should be continuous", got)
+		}
+	})
+	t.Run("full coupon invoice keeps coverage without a charge", func(t *testing.T) {
+		p, a := fixture()
+		if w := deliver(p, event(p, "invoice"), true); w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		first := p.snapshot.Invoices[0]
+		free := billing.ConfirmedInvoice{ID: first.ID + "coupon", PriceID: a.PriceID, Eligible: true, AmountPaid: 0,
+			Period: domain.Coverage{From: first.Period.Until, Until: first.Period.Until.Add(30 * 24 * time.Hour)}}
+		p.snapshot.Invoices = []billing.ConfirmedInvoice{free}
+		if w := deliver(p, event(p, "invoice"), true); w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		if got := entitlement(a.ShopID, first.Period.Until); !got.Allowed || got.Reason != domain.AccessSubscribed || !got.Until.Equal(free.Period.Until) {
+			t.Fatal("coupon month not covered", got)
+		}
+		var amount int64
+		if err := pool.QueryRow(ctx, "SELECT amount_paid FROM billing_paid_invoices WHERE stripe_invoice_id=$1", free.ID).Scan(&amount); err != nil || amount != 0 {
+			t.Fatal("coupon invoice not recorded with zero paid", amount, err)
+		}
+		p.snapshot.Invoices = []billing.ConfirmedInvoice{{ID: first.ID + "negative", PriceID: a.PriceID, Eligible: true, AmountPaid: -1, Period: free.Period}}
+		if w := deliver(p, event(p, "invoice"), true); w.Code == 200 {
+			t.Fatal("negative amount accepted")
+		}
+	})
+	t.Run("coupon migration rollback refuses zero paid invoices", func(t *testing.T) {
+		contents, err := os.ReadFile(filepath.Join("..", "..", "db", "migrations", "00043_billing_coupon_invoices.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, down, _ := strings.Cut(string(contents), "-- +goose Down")
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(context.Background())
+		if _, err := tx.Exec(ctx, down); err == nil || !strings.Contains(err.Error(), "no fully discounted invoices") {
+			t.Fatal(err)
+		}
+	})
+	t.Run("canceled trial revokes access and trialing without window grants nothing", func(t *testing.T) {
+		p, a := fixture()
+		now := time.Now().UTC().Truncate(time.Second)
+		p.snapshot.Invoices[0].Eligible = false
+		p.snapshot.Trial = domain.Coverage{}
+		if w := deliver(p, event(p, "subscription"), true); w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		if got := entitlement(a.ShopID, now); got.Allowed || got.Reason != domain.AccessPaymentPending {
+			t.Fatal("status alone granted access", got)
+		}
+		p.snapshot.Trial = domain.Coverage{From: now.Add(-time.Hour), Until: now.Add(time.Hour)}
+		p.snapshot.Status = domain.SubscriptionCanceled
+		if w := deliver(p, event(p, "subscription"), true); w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		if got := entitlement(a.ShopID, now); got.Allowed || got.Reason != domain.AccessCanceled {
+			t.Fatal("canceled trial kept access", got)
+		}
+	})
 	t.Run("renewal extends paid coverage but a failed future period does not", func(t *testing.T) {
 		p, a := fixture()
 		first := p.snapshot.Invoices[0]
@@ -536,6 +630,21 @@ func TestStripeWebhook(t *testing.T) {
 		}
 		defer tx.Rollback(context.Background())
 		if _, err := tx.Exec(ctx, down); err == nil || !strings.Contains(err.Error(), "no reconciliation records") {
+			t.Fatal(err)
+		}
+	})
+	t.Run("trial migration rollback refuses recorded trials", func(t *testing.T) {
+		contents, err := os.ReadFile(filepath.Join("..", "..", "db", "migrations", "00042_billing_trial.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, down, _ := strings.Cut(string(contents), "-- +goose Down")
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(context.Background())
+		if _, err := tx.Exec(ctx, down); err == nil || !strings.Contains(err.Error(), "no recorded trials") {
 			t.Fatal(err)
 		}
 	})

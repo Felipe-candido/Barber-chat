@@ -102,6 +102,25 @@ test("commercial parser rejects other tenants, malformed coverage and inconsiste
     expect(() => parseCommercialStatus(invalid, testShop.shop_id, testShop.slug)).toThrow();
 });
 
+test("trial grants publishing and shows when the first charge happens", async ({ page }) => {
+  await setup(page);
+  const state = paid();
+  state.subscription.reason = "trial";
+  expect(parseCommercialStatus(state, testShop.shop_id, testShop.slug)).toEqual(state);
+  expect(() =>
+    parseCommercialStatus(
+      { ...state, subscription: { ...state.subscription, coverage_until: null } },
+      testShop.shop_id,
+      testShop.slug,
+    ),
+  ).toThrow();
+  await page.route(base + "/commercial-status", (route) => route.fulfill({ json: state }));
+  await page.goto(path);
+  await expect(card(page)).toContainText("Teste grátis");
+  await expect(card(page)).toContainText("cobrada automaticamente no cartão cadastrado");
+  await expect(publish(page)).toBeEnabled();
+});
+
 test("checkout return is navigation only; unpaid owners keep configuration without a public link", async ({
   page,
 }) => {

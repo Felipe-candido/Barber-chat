@@ -1,130 +1,271 @@
-/* Drawn chat mockup: real text, so it stays sharp on any screen and zoom. */
+/* Drawn WhatsApp conversation (dark theme) on the customer's phone. Real text, so
+   it stays sharp at any size. Sizes in em: the phone is 23em wide. */
 .phone {
   justify-self: center;
-  width: min(100%, 23rem);
+  width: min(100%, 22rem);
   margin: 0;
+  container-type: inline-size;
 }
-.screen {
+.device {
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
-  border: 1px solid #3a4046;
-  border-radius: 2rem;
-  background: #0f1416;
-  box-shadow: 0 30px 60px rgb(0 0 0 / 45%);
-  font-family: var(--font-sans);
+  border: 0.55em solid #0a0b0c;
+  border-radius: 2.8em;
+  background: #0b141a;
+  box-shadow:
+    0 0 0 1px #3a3f44,
+    0 30px 60px rgb(0 0 0 / 45%);
   color: #e9edef;
+  font-size: calc(100cqw / 23);
+  line-height: 1.4;
+  text-align: left;
+}
+.status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.7em 1.6em 0.3em;
+  background: #1f2c34;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+.island {
+  width: 5.5em;
+  height: 1.5em;
+  border-radius: 1em;
+  background: #000;
+}
+.signal {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.15em;
+}
+.signal i {
+  width: 0.25em;
+  border-radius: 1px;
+  background: #e9edef;
+}
+.signal i:nth-child(1) {
+  height: 0.45em;
+}
+.signal i:nth-child(2) {
+  height: 0.65em;
+}
+.signal i:nth-child(3) {
+  height: 0.85em;
+}
+.signal b {
+  width: 1.6em;
+  height: 0.8em;
+  margin-left: 0.35em;
+  border: 1.5px solid #e9edef;
+  border-radius: 0.25em;
+  background: linear-gradient(90deg, #e9edef 70%, transparent 70%) content-box;
+  padding: 1px;
 }
 .header {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 1rem 1.1rem 0.85rem;
-  background: #1c2226;
-  border-bottom: 1px solid #262d32;
+  gap: 0.7em;
+  padding: 0.6em 1em 0.75em 0.8em;
+  background: #1f2c34;
+}
+.icon {
+  width: 1.35em;
+  height: 1.35em;
+  flex: none;
+  color: #aebac1;
+}
+.iconSmall {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+  color: #aebac1;
 }
 .avatar {
-  width: 2.5rem;
-  height: 2.5rem;
+  display: grid;
+  place-items: center;
+  width: 2.5em;
+  height: 2.5em;
   flex: none;
   border-radius: 50%;
+  background: #c9a463;
+  color: #121415;
+}
+.avatar svg {
+  width: 1.25em;
+  height: 1.25em;
 }
 .contact {
   display: grid;
+  flex: 1;
+  min-width: 0;
   line-height: 1.25;
 }
 .contact strong {
-  font-size: 0.98rem;
+  font-size: 1.02em;
   font-weight: 600;
+  white-space: nowrap;
 }
 .contact span {
-  font-size: 0.78rem;
-  color: #8fa3ad;
+  color: #8696a0;
+  font-size: 0.8em;
 }
 .thread {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
-  padding: 1rem 0.85rem 1.25rem;
-  background-color: #0f1416;
-  background-image: radial-gradient(rgb(255 255 255 / 4%) 1px, transparent 1px);
-  background-size: 14px 14px;
+  gap: 0.35em;
+  padding: 0.9em 0.75em 1em;
+  background-color: #0b141a;
+  background-image:
+    radial-gradient(circle at 20% 30%, rgb(255 255 255 / 3.5%) 0.12em, transparent 0.13em),
+    radial-gradient(circle at 70% 75%, rgb(255 255 255 / 3.5%) 0.18em, transparent 0.19em);
+  background-size: 2.6em 2.6em;
 }
 .day {
   align-self: center;
-  padding: 0.2rem 0.65rem;
-  border-radius: 0.5rem;
-  background: #1f272c;
-  color: #a7b6be;
-  font-size: 0.72rem;
+  margin: 0.35em 0;
+  padding: 0.3em 0.75em;
+  border-radius: 0.6em;
+  background: #182229;
+  color: #8696a0;
+  font-size: 0.78em;
 }
 .bubble {
   position: relative;
-  max-width: 92%;
-  padding: 0.6rem 0.75rem 1.35rem;
-  border-radius: 0.75rem;
-  font-size: 0.84rem;
-  line-height: 1.45;
+  max-width: 86%;
+  padding: 0.45em 0.6em 0.35em;
+  border-radius: 0.6em;
+  font-size: 0.92em;
+  box-shadow: 0 1px 0.5px rgb(11 20 26 / 13%);
 }
 .bubble p {
-  margin: 0;
+  margin: 0 0 0.6em;
 }
-.outgoing {
-  align-self: flex-end;
-  border-top-right-radius: 0.2rem;
-  background: #14493a;
+.bubble p:last-of-type {
+  margin-bottom: 0;
+}
+.bubble strong {
+  font-weight: 700;
 }
 .incoming {
   align-self: flex-start;
-  border-top-left-radius: 0.2rem;
-  background: #232b30;
-  padding-right: 3rem;
+  border-top-left-radius: 0;
+  background: #202c33;
 }
-.title {
-  margin-bottom: 0.4rem !important;
-  font-weight: 700;
+.incoming::before,
+.outgoing::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 0.6em;
+  height: 0.75em;
 }
-.details {
-  display: grid;
-  gap: 0.1rem;
-  margin: 0.6rem 0;
+.incoming::before {
+  left: -0.55em;
+  background: #202c33;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
 }
-.details div {
-  display: flex;
-  gap: 0.3rem;
+.outgoing {
+  align-self: flex-end;
+  border-top-right-radius: 0;
+  background: #005c4b;
 }
-.details dt::after {
-  content: ":";
+.outgoing::before {
+  right: -0.55em;
+  background: #005c4b;
+  clip-path: polygon(0 0, 100% 0, 0 100%);
 }
-.details dd {
-  margin: 0;
+.incoming + .incoming::before {
+  display: none;
 }
-.code span {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.8rem;
+.code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.95em;
   letter-spacing: 0.02em;
 }
-.small {
-  margin-top: 0.45rem !important;
-  color: #c3d1cc;
-  font-size: 0.78rem;
-}
 .meta {
-  position: absolute;
-  right: 0.6rem;
-  bottom: 0.35rem;
-  display: inline-flex;
+  display: flex;
+  justify-content: flex-end;
   align-items: center;
-  gap: 0.2rem;
-  color: #9fb7ae;
-  font-size: 0.68rem;
+  gap: 0.25em;
+  margin: 0.1em 0 0 1.5em;
+  float: right;
+  position: relative;
+  top: 0.35em;
+  color: rgb(233 237 239 / 60%);
+  font-size: 0.72em;
+}
+.bubble::after {
+  content: "";
+  display: block;
+  clear: both;
 }
 .ticks {
-  width: 1.05rem;
-  height: 0.65rem;
+  width: 1.1em;
+  height: 0.7em;
   stroke: #53bdeb;
 }
+.composer {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.5em 0.6em 0.9em;
+  background: #0b141a;
+}
+.input {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.65em 0.9em;
+  border-radius: 1.6em;
+  background: #1f2c34;
+  color: #8696a0;
+  font-size: 0.95em;
+}
+.mic {
+  display: grid;
+  place-items: center;
+  width: 2.6em;
+  height: 2.6em;
+  border-radius: 50%;
+  background: #00a884;
+  color: #0b141a;
+}
+.mic svg {
+  width: 1.2em;
+  height: 1.2em;
+}
 .caption {
-  margin-top: 0.85rem;
+  margin-top: 0.875rem;
+  font-size: 0.875rem;
   text-align: center;
-  color: var(--on-dark-muted, #a9adb1);
-  font-size: 0.85rem;
+  color: #a9adb1;
+}
+
+/* Messages arrive one by one when the section is revealed (landing-motion.tsx). */
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion="on"] [data-reveal]:not([data-shown]) .bubble,
+  [data-motion="on"] [data-reveal]:not([data-shown]) .day {
+    opacity: 0;
+  }
+  [data-shown] .bubble,
+  [data-shown] .day {
+    animation: bubbleIn 600ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    animation-delay: var(--d, 0ms);
+  }
+  [data-shown] .incoming {
+    transform-origin: 0 0;
+  }
+  [data-shown] .outgoing {
+    transform-origin: 100% 0;
+  }
+}
+@keyframes bubbleIn {
+  from {
+    opacity: 0;
+    transform: translateY(0.8rem) scale(0.9);
+  }
 }

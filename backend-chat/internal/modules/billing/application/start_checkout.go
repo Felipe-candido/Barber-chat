@@ -26,7 +26,8 @@ func (uc *StartCheckout) Execute(ctx context.Context, input StartCheckoutInput) 
 	if input.Scope.ActorID == uuid.Nil || input.Scope.ShopID == uuid.Nil || !input.Intent.Valid() {
 		return CheckoutOutput{}, ErrInvalidCheckout
 	}
-	if uc.provider == nil || !uc.plan.Mode.Effective().Valid() || uc.plan.Key == "" || uc.plan.PriceID == "" || uc.plan.FrontendOrigin == "" {
+	if uc.provider == nil || !uc.plan.Mode.Effective().Valid() || uc.plan.Key == "" || uc.plan.PriceID == "" || uc.plan.FrontendOrigin == "" ||
+		uc.plan.TrialDays < 0 || uc.plan.TrialDays > MaxTrialDays {
 		return CheckoutOutput{}, ErrBillingNotConfigured
 	}
 	if len(input.OfferID) != 64 || strings.Trim(input.OfferID, "0123456789abcdef") != "" {
@@ -63,7 +64,7 @@ func (uc *StartCheckout) Execute(ctx context.Context, input StartCheckoutInput) 
 			return err
 		}
 		if found {
-			if attempt.PriceID != offer.PriceID || attempt.PlanKey != offer.PlanKey {
+			if attempt.PriceID != offer.PriceID || attempt.PlanKey != offer.PlanKey || attempt.TrialDays != offer.TrialDays {
 				return ErrCheckoutOfferChanged
 			}
 			return nil
@@ -74,7 +75,7 @@ func (uc *StartCheckout) Execute(ctx context.Context, input StartCheckoutInput) 
 		attempt = CheckoutAttempt{ID: uuid.New(), ShopID: shop.ShopID, Intent: input.Intent,
 			PlanKey: uc.plan.Key, PriceID: uc.plan.PriceID,
 			ReturnURL: uc.plan.FrontendOrigin + "/admin/" + url.PathEscape(shop.Slug) + "/configuracoes",
-			State:     "preparing", CreatedAt: uc.clock.Now().UTC(), Protocol: 1}
+			State:     "preparing", CreatedAt: uc.clock.Now().UTC(), Protocol: 1, TrialDays: offer.TrialDays}
 		return tx.Store.InsertCheckout(ctx, attempt)
 	})
 	if err != nil {
@@ -134,7 +135,7 @@ func (uc *StartCheckout) Execute(ctx context.Context, input StartCheckoutInput) 
 	// Dashboard-level currency localization/tax must not silently change the
 	// reviewed fixed BRL amount. Do not change frozen Session creation parameters
 	// for protocol-1 retries; refuse a mismatched open Session instead.
-	if session.Status == "open" && (session.Currency != "brl" || session.AmountSubtotal != offer.AmountCents || session.AmountTotal != offer.AmountCents) {
+	if session.Status == "open" && !openSessionAmountMatches(session, offer.AmountCents, attempt.TrialDays) {
 		return CheckoutOutput{}, ErrCheckoutReview
 	}
 	state := ""
@@ -174,6 +175,19 @@ func (uc *StartCheckout) Execute(ctx context.Context, input StartCheckoutInput) 
 		return CheckoutOutput{}, ErrCheckoutReview
 	}
 	return CheckoutOutput{AttemptID: attempt.ID, Intent: attempt.Intent, URL: session.URL, ExpiresAt: session.ExpiresAt.UTC(), LiveMode: uc.plan.Mode.Live()}, nil
+}
+
+// With a trial nothing is due today: Stripe reports a zero total and may report
+// either a zero subtotal or the recurring price. Without a trial both must equal
+// the reviewed fixed BRL amount.
+func openSessionAmountMatches(session CheckoutSession, amountCents int64, trialDays int) bool {
+	if session.Currency != "brl" {
+		return false
+	}
+	if trialDays > 0 {
+		return session.AmountTotal == 0 && (session.AmountSubtotal == 0 || session.AmountSubtotal == amountCents)
+	}
+	return session.AmountSubtotal == amountCents && session.AmountTotal == amountCents
 }
 
 func checkoutOwner(ctx context.Context, tx CheckoutTx, scope BillingScope) (CheckoutShop, error) {

@@ -130,6 +130,7 @@ type BillingCheckoutAttempt struct {
 	StripePriceID   pgtype.Text        `json:"stripe_price_id"`
 	ReturnUrl       pgtype.Text        `json:"return_url"`
 	CheckoutUrl     pgtype.Text        `json:"checkout_url"`
+	TrialDays       int16              `json:"trial_days"`
 }
 
 type BillingEnvironment struct {
@@ -167,6 +168,8 @@ type BillingSubscription struct {
 	ReconciliationProtocol int16              `json:"reconciliation_protocol"`
 	CheckoutAttemptID      pgtype.UUID        `json:"checkout_attempt_id"`
 	StripePriceID          pgtype.Text        `json:"stripe_price_id"`
+	TrialFrom              pgtype.Timestamptz `json:"trial_from"`
+	TrialUntil             pgtype.Timestamptz `json:"trial_until"`
 }
 
 type BillingWebhookEvent struct {
@@ -547,4 +550,24 @@ type WorkingHour struct {
 	Weekday        int32     `json:"weekday"`
 	OpensAtMinute  int32     `json:"opens_at_minute"`
 	ClosesAtMinute int32     `json:"closes_at_minute"`
+}
+
+type WhatsappAnnouncement struct {
+	ID         uuid.UUID          `json:"id"`
+	ShopID     uuid.UUID          `json:"shop_id"`
+	CreatedBy  uuid.UUID          `json:"created_by"`
+	Body       string             `json:"body"`
+	State      string             `json:"state"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+}
+
+type WhatsappAnnouncementRecipient struct {
+	AnnouncementID uuid.UUID          `json:"announcement_id"`
+	ShopID         uuid.UUID          `json:"shop_id"`
+	CustomerID     uuid.UUID          `json:"customer_id"`
+	State          string             `json:"state"`
+	AttemptID      pgtype.UUID        `json:"attempt_id"`
+	AttemptedAt    pgtype.Timestamptz `json:"attempted_at"`
+	Reason         string             `json:"reason"`
 }

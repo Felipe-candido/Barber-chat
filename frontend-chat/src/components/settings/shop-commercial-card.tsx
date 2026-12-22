@@ -16,6 +16,7 @@ import { SubscriptionCheckoutControl } from "../billing/subscription-checkout";
 const subscriptionLabels: Record<CommercialReason, string> = {
   legacy_access: "Acesso liberado",
   subscribed: "Assinatura confirmada",
+  trial: "Teste grátis",
   grace_period: "Regularize seu pagamento",
   subscription_required: "Sem assinatura confirmada",
   payment_pending: "Aguardando confirmação",
@@ -135,7 +136,14 @@ export function ShopCommercialCard({
               </p>
             ) : (
               <>
-                {deadline && (
+                {deadline && status.subscription.reason === "trial" && (
+                  <p className={styles.note}>
+                    Teste grátis até {deadline}, no fuso {timezone}. Depois disso, a mensalidade é
+                    cobrada automaticamente no cartão cadastrado. Cancele antes para não ser
+                    cobrado.
+                  </p>
+                )}
+                {deadline && status.subscription.reason !== "trial" && (
                   <p className={styles.note}>
                     Acesso confirmado até {deadline}, no fuso {timezone}. Novos agendamentos
                     dependem da cobertura vigente.

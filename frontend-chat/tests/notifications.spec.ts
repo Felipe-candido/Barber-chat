@@ -196,3 +196,160 @@ test("manual reminder is sent once and uncertain result blocks repetition", asyn
   ).toBeTruthy();
   await page.screenshot({ path: "test-results/whatsapp-appointment-mobile.png", fullPage: true });
 });
+
+test("owner writes the full confirmation message with variables and sees a preview", async ({
+  page,
+}) => {
+  await mockSettingsPage(page);
+  let saved: Record<string, unknown> | null = null;
+  let current: Record<string, unknown> = { ...settings };
+  await page.route(base + "/whatsapp/connection", (route) => route.fulfill({ json: connection }));
+  await page.route(base + "/notifications/settings", (route) => {
+    if (route.request().method() === "PUT") {
+      saved = route.request().postDataJSON();
+      current = { ...current, ...saved, version: 2 };
+    }
+    return route.fulfill({ json: current });
+  });
+  await page.goto(`/admin/${testShop.slug}/configuracoes?aba=whatsapp`);
+  const section = page.getByRole("region", { name: "WhatsApp da barbearia" });
+  await section.getByText("Personalizar mensagens e ver prévia").click();
+  const confirmation = section.getByRole("group", { name: "Confirmação" });
+  await confirmation.getByRole("button", { name: "Editar mensagem completa" }).click();
+  const body = confirmation.getByLabel("Mensagem completa");
+  await expect(body).toHaveValue(/Olá, \{cliente\}! Seu horário está confirmado\./);
+  await body.fill("Fala {cliente}! Te espero {dia_semana} às {hora}. {nome}");
+  await expect(confirmation.getByText(/Informação desconhecida: \{nome\}/)).toBeVisible();
+  await body.fill("Fala {cliente}! Te espero {dia_semana} às ");
+  await confirmation.getByRole("button", { name: "{hora}" }).click();
+  await expect(confirmation.getByLabel("Prévia de confirmação")).toHaveText(
+    "Fala Rafael Souza! Te espero sábado às 14:00",
+  );
+  await section.getByRole("button", { name: "Salvar preferências de WhatsApp" }).click();
+  await expect(section.getByText(/Preferências de WhatsApp salvas/)).toBeVisible();
+  expect(
+    (saved as { templates?: Record<string, string> } | null)?.templates?.confirmation_body,
+  ).toBe("Fala {cliente}! Te espero {dia_semana} às {hora}");
+  await confirmation.getByRole("button", { name: "Voltar ao texto padrão" }).click();
+  await expect(confirmation.getByLabel("Prévia de confirmação")).toContainText(
+    "Código do agendamento: EXEMPLO01",
+  );
+});
+
+const announcementsPath = base + "/whatsapp/announcements";
+const overviewBase = {
+  available: true,
+  connected: true,
+  max_recipients: 1000,
+  daily_limit: 300,
+  max_body_length: 1000,
+  variables: ["cliente", "barbearia"],
+};
+const contactList = [
+  {
+    id: "77777777-7777-4777-8777-777777777771",
+    shop_id: testShop.shop_id,
+    first_name: "Ana",
+    last_name: "Silva",
+    name: "Ana Silva",
+    phone: "+5511990000001",
+    created_at: "2026-11-01T12:00:00Z",
+  },
+  {
+    id: "77777777-7777-4777-8777-777777777772",
+    shop_id: testShop.shop_id,
+    first_name: "Bia",
+    last_name: "",
+    name: "Bia",
+    phone: "+5511990000002",
+    created_at: "2026-11-01T12:00:00Z",
+  },
+];
+
+test("owner sends an announcement to selected contacts and can cancel it", async ({ page }) => {
+  await mockSettingsPage(page);
+  await page.route(base + "/whatsapp/connection", (route) => route.fulfill({ json: connection }));
+  await page.route(base + "/notifications/settings", (route) => route.fulfill({ json: settings }));
+  await page.route(base + "/contacts*", (route) =>
+    route.fulfill({ json: { items: contactList, next_cursor: null } }),
+  );
+  const created: unknown[] = [];
+  let announcements: unknown[] = [];
+  const id = "88888888-8888-4888-8888-888888888888";
+  await page.route(announcementsPath, (route) => {
+    if (route.request().method() === "POST") {
+      created.push(route.request().postDataJSON());
+      announcements = [
+        {
+          id,
+          body: "Oi {cliente}! Fechado na sexta.",
+          state: "sending",
+          created_at: "2026-12-18T12:00:00Z",
+          finished_at: null,
+          total: 1,
+          sent: 0,
+          failed: 0,
+          pending: 1,
+          canceled: 0,
+        },
+      ];
+      return route.fulfill({ status: 201, json: { id, recipients: 1 } });
+    }
+    return route.fulfill({ json: { ...overviewBase, announcements } });
+  });
+  let canceled = 0;
+  await page.route(announcementsPath + "/" + id + "/cancel", (route) => {
+    canceled++;
+    announcements = [
+      {
+        ...(announcements[0] as object),
+        state: "canceled",
+        finished_at: "2026-12-18T12:01:00Z",
+        pending: 0,
+        canceled: 1,
+      },
+    ];
+    return route.fulfill({ status: 204 });
+  });
+  page.on("dialog", (dialog) => void dialog.accept());
+
+  await page.goto(`/admin/${testShop.slug}/configuracoes?aba=whatsapp`);
+  const section = page.getByRole("region", { name: "Enviar aviso aos clientes" });
+  await section.getByLabel("Texto do aviso").fill("Oi ");
+  await section.getByRole("button", { name: "{cliente}" }).click();
+  await section.getByLabel("Texto do aviso").pressSequentially("! Fechado na sexta.");
+  await expect(section.getByLabel("Prévia do aviso")).toHaveText("Oi Rafael! Fechado na sexta.");
+  await section.getByLabel("Escolher contatos").check();
+  await section.getByRole("checkbox", { name: /Ana Silva/ }).check();
+  const send = section.getByRole("button", { name: "Enviar aviso para 1 contato" });
+  await expect(send).toBeDisabled();
+  await section.getByRole("checkbox", { name: /esperam receber recados/ }).check();
+  await send.click();
+  await expect(section.getByText(/Aviso agendado para 1 contato/)).toBeVisible();
+  expect(created).toEqual([
+    {
+      body: "Oi {cliente}! Fechado na sexta.",
+      recipients: "selected",
+      customer_ids: [contactList[0].id],
+    },
+  ]);
+  await expect(section.getByText("0 de 1 enviados · 1 aguardando")).toBeVisible();
+  await section.getByRole("button", { name: "Cancelar envio" }).click();
+  await expect(section.getByText("Cancelado", { exact: true })).toBeVisible();
+  expect(canceled).toBe(1);
+  await page.screenshot({ path: "test-results/whatsapp-announcements.png", fullPage: true });
+});
+
+test("announcements explain when automatic sending is unavailable", async ({ page }) => {
+  await mockSettingsPage(page);
+  await page.route(base + "/whatsapp/connection", (route) => route.fulfill({ json: connection }));
+  await page.route(base + "/notifications/settings", (route) => route.fulfill({ json: settings }));
+  await page.route(announcementsPath, (route) =>
+    route.fulfill({ json: { ...overviewBase, available: false, announcements: [] } }),
+  );
+  await page.goto(`/admin/${testShop.slug}/configuracoes?aba=whatsapp`);
+  const section = page.getByRole("region", { name: "Enviar aviso aos clientes" });
+  await expect(section.getByText(/precisa do envio automático/)).toBeVisible();
+  await expect(section.getByLabel("Texto do aviso")).toBeDisabled();
+  await expect(section.getByRole("button", { name: "Enviar aviso para todos" })).toBeDisabled();
+});

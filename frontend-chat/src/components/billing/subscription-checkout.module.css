@@ -23,6 +23,11 @@
   font-size: var(--text-small);
   line-height: var(--line-body);
 }
+.subscriptionTrial {
+  font-size: var(--text-heading);
+  font-weight: var(--weight-semibold);
+  color: var(--color-success-text);
+}
 .subscriptionPrice {
   font-size: var(--text-heading);
   font-weight: var(--weight-semibold);

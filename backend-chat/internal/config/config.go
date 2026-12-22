@@ -37,6 +37,7 @@ type Config struct {
 	StripeMonthlyPriceID           string
 	StripeWebhookSecret            string
 	StripePortalConfigurationID    string
+	StripeTrialDays                int
 	NotificationPlanningEnabled    bool
 	NotificationDeliveryEnabled    bool
 	NotificationAutomaticEnabled   bool
@@ -132,6 +133,13 @@ func load(getenv func(string) string) (Config, error) {
 		if c.FrontendOrigin == "" {
 			return Config{}, errors.New("FRONTEND_ORIGIN is required for Stripe Checkout")
 		}
+	}
+	if raw := strings.TrimSpace(getenv("STRIPE_TRIAL_DAYS")); raw != "" {
+		days, err := strconv.Atoi(raw)
+		if err != nil || days < 0 || days > 730 {
+			return Config{}, errors.New("STRIPE_TRIAL_DAYS must be a whole number of days between 0 and 730")
+		}
+		c.StripeTrialDays = days
 	}
 	if c.StripePortalConfigurationID != "" && (!regexp.MustCompile(`^bpc_[A-Za-z0-9]+$`).MatchString(c.StripePortalConfigurationID) || len(c.StripePortalConfigurationID) > 255) {
 		return Config{}, errors.New("STRIPE_PORTAL_CONFIGURATION_ID must identify a Stripe portal configuration")

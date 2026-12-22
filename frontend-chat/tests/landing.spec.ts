@@ -23,13 +23,12 @@ test("home page is the public landing and sends barbers to sign up", async ({ pa
     "/login",
   );
 
-  // Screenshots load from this site only, within the CSP.
-  const images = page.locator("main img");
-  await images.first().scrollIntoViewIfNeeded();
-  for (const src of await images.evaluateAll((items) =>
-    items.map((item) => (item as HTMLImageElement).src),
-  ))
-    expect(new URL(src).origin).toBe(new URL(page.url()).origin);
+  // App screens are drawn with fictional data, hidden from assistive technology,
+  // and nothing is loaded from other sites.
+  expect(await page.locator("main img").count()).toBe(0);
+  const drawn = page.locator("main [aria-hidden='true']");
+  expect(await drawn.count()).toBeGreaterThan(5);
+  await expect(page.getByRole("contentinfo")).toContainText("dados fictícios");
 
   await page.getByText("Preciso pagar para começar?").click();
   await expect(page.getByText("Criar a conta e configurar a barbearia é grátis.")).toBeVisible();
@@ -73,4 +72,51 @@ test("landing fits a phone screen without sideways scrolling", async ({ page }) 
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(375);
   await expect(page.getByRole("link", { name: "Começar 7 dias grátis" }).first()).toBeVisible();
+});
+
+test("booking walkthrough follows the scroll and device tabs switch", async ({ page }) => {
+  await page.goto("/");
+  const flow = page.locator("[data-flow]");
+  await expect(flow).toHaveAttribute("data-active", "1");
+  await page.locator('[data-step="3"]').scrollIntoViewIfNeeded();
+  await page.locator('[data-step="3"]').evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await expect(flow).toHaveAttribute("data-active", "3");
+
+  // Revealed blocks get data-shown once they are on screen.
+  const title = page.getByRole("heading", { name: "Antes de começar" });
+  await title.scrollIntoViewIfNeeded();
+  await expect(title).toHaveAttribute("data-shown", "");
+
+  const tabs = page.getByRole("tablist", { name: "Onde usar o Na Regua" });
+  await tabs.scrollIntoViewIfNeeded();
+  await expect(page.getByRole("tab", { name: "Link do cliente" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await page.getByRole("tab", { name: "Computador" }).click();
+  await expect(page.getByRole("tab", { name: "Computador" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(page.getByRole("tabpanel")).toContainText("No balcão");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Link do cliente" })).toBeFocused();
+});
+
+test("with reduced motion the landing shows everything without animating", async ({ browser }) => {
+  const context = await browser.newContext({ reducedMotion: "reduce" });
+  const page = await context.newPage();
+  await page.goto("/");
+  await expect(page.locator("[data-landing]")).not.toHaveAttribute("data-motion", "on");
+  const title = page.getByRole("heading", { name: "Antes de começar" });
+  await title.scrollIntoViewIfNeeded();
+  await expect(title).toBeVisible();
+  const opacity = await page
+    .locator("#recursos article")
+    .first()
+    .locator("> div")
+    .first()
+    .evaluate((el) => getComputedStyle(el).opacity);
+  expect(opacity).toBe("1");
+  await context.close();
 });

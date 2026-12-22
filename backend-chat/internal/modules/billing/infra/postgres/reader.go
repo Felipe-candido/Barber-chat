@@ -49,10 +49,19 @@ func (r *Reader) FindShopBillingState(ctx context.Context, shopID uuid.UUID) (ap
 	if err != nil {
 		return application.ShopBillingState{}, false, err
 	}
+	trialFrom, err := optionalTime(row.TrialFrom)
+	if err != nil {
+		return application.ShopBillingState{}, false, err
+	}
+	trialUntil, err := optionalTime(row.TrialUntil)
+	if err != nil {
+		return application.ShopBillingState{}, false, err
+	}
 	subscription := domain.Subscription{
 		ShopID: row.SubscriptionShopID, Status: domain.SubscriptionStatus(row.Status),
 		PaidFrom: paidFrom, PaidUntil: paidUntil, GraceUntil: graceUntil,
 		CancelAtPeriodEnd: row.CancelAtPeriodEnd,
+		Trial:             domain.Coverage{From: trialFrom, Until: trialUntil},
 	}
 	if len(row.ConfirmedPeriods) > 0 && string(row.ConfirmedPeriods) != "null" {
 		if err := json.Unmarshal(row.ConfirmedPeriods, &subscription.PaidPeriods); err != nil {

@@ -231,7 +231,9 @@ func applySubscription(ctx context.Context, q *db.Queries, target application.Re
 			}
 			continue
 		}
-		if !invoice.Period.Valid() || invoice.AmountPaid <= 0 {
+		// Zero is a fully discounted invoice; the adapter only marks it
+		// eligible when discounts account for the whole subscription line.
+		if !invoice.Period.Valid() || invoice.AmountPaid < 0 {
 			return application.ErrReconciliationConflict
 		}
 		count, err := q.ConfirmBillingPaidInvoice(ctx, db.ConfirmBillingPaidInvoiceParams{StripeInvoiceID: invoice.ID, ShopID: target.Account.ShopID, StripeSubscriptionID: snapshot.ID,
@@ -247,15 +249,20 @@ func applySubscription(ctx context.Context, q *db.Queries, target application.Re
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
-	status, cancelAtEnd := snapshot.Status, snapshot.CancelAtPeriodEnd
-	if status == domain.SubscriptionActive && !period.PaidFrom.Valid {
+	status, cancelAtEnd, trial := snapshot.Status, snapshot.CancelAtPeriodEnd, snapshot.Trial
+	if trial != (domain.Coverage{}) && !trial.Valid() {
+		return application.ErrReconciliationConflict
+	}
+	if status == domain.SubscriptionActive && !period.PaidFrom.Valid && !trial.Valid() {
 		status = domain.SubscriptionPending
 	}
 	if status == domain.SubscriptionPending {
 		period = db.LatestConfirmedBillingPeriodRow{}
 		cancelAtEnd = false
+		trial = domain.Coverage{}
 	}
-	count, err = q.UpdateReconciledSubscription(ctx, db.UpdateReconciledSubscriptionParams{ShopID: target.Account.ShopID, StripeSubscriptionID: snapshot.ID, Status: string(status), PaidFrom: period.PaidFrom, PaidUntil: period.PaidUntil, CancelAtPeriodEnd: cancelAtEnd})
+	count, err = q.UpdateReconciledSubscription(ctx, db.UpdateReconciledSubscriptionParams{ShopID: target.Account.ShopID, StripeSubscriptionID: snapshot.ID, Status: string(status), PaidFrom: period.PaidFrom, PaidUntil: period.PaidUntil, CancelAtPeriodEnd: cancelAtEnd,
+		TrialFrom: timestamp(trial.From), TrialUntil: timestamp(trial.Until)})
 	if err != nil {
 		return err
 	}

@@ -26,6 +26,7 @@ services:
       STRIPE_MONTHLY_PRICE_ID: ""
       STRIPE_WEBHOOK_SECRET: ""
       STRIPE_PORTAL_CONFIGURATION_ID: ""
+      STRIPE_TRIAL_DAYS: "0"
     healthcheck: {interval: 3s, start_period: 5s}
   worker:
     environment:

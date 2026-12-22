@@ -17,6 +17,7 @@ const offer = {
   interval_count: 1,
   livemode: false,
   recovering: false,
+  trial_days: 0,
 };
 const stripePage = (page: Page) =>
   page
@@ -110,6 +111,10 @@ test("price and hosted URL parsers reject incompatible, expired and cross-tenant
     { ...offer, amount_cents: 1.5 },
     { ...offer, amount_cents: Number.MAX_SAFE_INTEGER + 1 },
     { ...offer, offer_id: "fake" },
+    { ...offer, trial_days: -1 },
+    { ...offer, trial_days: 1.5 },
+    { ...offer, trial_days: "7" },
+    { ...offer, trial_days: 731 },
   ])
     expect(() => parseSubscriptionOffer(invalid, testShop.shop_id)).toThrow();
   expect(parseSubscriptionCheckout(checkout()).url).toContain("https://checkout.stripe.com/c/");
@@ -182,6 +187,25 @@ test("owner reviews server price before a single authenticated POST, then checks
   await expect(page.getByRole("button", { name: "Publicar barbearia", exact: true })).toBeEnabled();
   await expect(start(page)).toHaveCount(0);
   expect(publications).toBe(0);
+});
+
+test("trial offers are parsed and older APIs without the field mean no trial", () => {
+  expect(parseSubscriptionOffer({ ...offer, trial_days: 7 }, testShop.shop_id).trial_days).toBe(7);
+  const { trial_days: _omitted, ...legacy } = offer;
+  expect(parseSubscriptionOffer(legacy, testShop.shop_id).trial_days).toBe(0);
+});
+
+test("trial offer explains free days and the charge after them", async ({ page }) => {
+  await setup(page);
+  await page.route(base + "/billing/offer", (route) =>
+    route.fulfill({ json: { ...offer, amount_cents: 3990, trial_days: 7 } }),
+  );
+  await page.goto(path);
+  await start(page).click();
+  await expect(dialog(page)).toContainText("7 dias grátis");
+  await expect(dialog(page)).toContainText("depois R$ 39,90");
+  await expect(dialog(page)).toContainText("nada é cobrado hoje");
+  await expect(dialog(page)).not.toContainText("não inclui período grátis");
 });
 
 test("changed offer requires a new GET and explicit confirmation, without automatic POST", async ({
