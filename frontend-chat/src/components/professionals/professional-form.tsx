@@ -8,6 +8,8 @@ import { createProfessional, timeToMinutes, type StaffProfessional } from "@/lib
 import { useServices } from "@/hooks/use-services";
 import { Alert, Button, TextField } from "../ui";
 import styles from "../admin/management.module.css";
+import { track } from "@/lib/analytics/client";
+import { setupChanged } from "../admin/setup-guide";
 
 const days = [
   "Domingo",
@@ -87,6 +89,8 @@ export function ProfessionalForm({
           closes_at_minute: closes,
         },
       });
+      track({ name: "setup_step", params: { step: "professional" } });
+      setupChanged();
       setName("");
       setServiceIds([]);
       setSuccess(

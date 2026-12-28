@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { useSubscriptionCheckout } from "@/hooks/use-subscription-checkout";
 import { Alert, Badge, Button, Modal } from "../ui";
 import styles from "./subscription-checkout.module.css";
+import { track } from "@/lib/analytics/client";
+import { rememberTrialCheckout } from "@/lib/analytics/trial";
 
 export function SubscriptionCheckoutControl({
   checkout: flow,
@@ -87,6 +89,17 @@ export function SubscriptionCheckoutControl({
       // confirm() returns only the Stripe URL validated by the API client.
       paymentWindow.location.replace(checkout.url);
       setPaymentOpened(true);
+      if (flow.offer && checkout.livemode) {
+        rememberTrialCheckout(flow.offer, checkout);
+        track({
+          name: "begin_checkout",
+          params: {
+            value: flow.offer.amount_cents / 100,
+            currency: flow.offer.currency,
+            plan: flow.offer.plan_key,
+          },
+        });
+      }
     } catch {
       paymentWindow?.close();
       setPaymentError(

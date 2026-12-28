@@ -9,6 +9,7 @@ import { useFeedback } from "./feedback-provider";
 import { AdminNavigation, adminDestinations } from "./admin/navigation";
 import { NavigationDrawer } from "./admin/navigation-drawer";
 import { BottomNavigation } from "./admin/bottom-navigation";
+import { SetupGuide } from "./admin/setup-guide";
 import styles from "./admin-shell.module.css";
 
 export function AdminShell({
@@ -88,6 +89,14 @@ export function AdminShell({
           </div>
         </header>
         <main id={contentId} tabIndex={-1} className={styles.main}>
+          {access.role === "owner" && (
+            <SetupGuide
+              slug={shop.slug}
+              shopID={shop.shop_id}
+              userID={identity.user_id}
+              pathname={pathname}
+            />
+          )}
           {children}
         </main>
         <footer className={styles.footer}>

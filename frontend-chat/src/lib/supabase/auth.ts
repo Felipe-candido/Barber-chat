@@ -125,7 +125,10 @@ export async function signUpOwner(email: string, password: string, displayName: 
           : "Não foi possível confirmar o cadastro. Confira seu e-mail antes de tentar novamente; se já possui conta, entre pelo login.";
     throw new AuthenticationError(message, error.code ?? "signup_failed");
   }
-  return { hasSession: !!data.session?.access_token };
+  return {
+    hasSession: !!data.session?.access_token,
+    confirmedUserID: data.session?.user.email_confirmed_at ? data.session.user.id : undefined,
+  };
 }
 
 export async function currentAccessToken(expectedUserID?: string): Promise<string | null> {

@@ -12,6 +12,7 @@ import { OnboardingShell } from "./onboarding-shell";
 import { ErrorSummary } from "./error-summary";
 import { EmailConfirmationForm } from "../auth/email-confirmation-form";
 import styles from "./onboarding.module.css";
+import { trackOnce } from "@/lib/analytics/client";
 
 export function SignupPage() {
   const router = useRouter();
@@ -75,6 +76,8 @@ export function SignupPage() {
     try {
       const result = await signUpOwner(values.email, values.password, values.display_name);
       setValues((current) => ({ ...current, password: "" }));
+      if (result.confirmedUserID)
+        trackOnce(`signup:${result.confirmedUserID}`, { name: "sign_up" });
       if (result.hasSession) router.replace("/cadastro/barbearia");
       else setSent(true);
     } catch (error) {

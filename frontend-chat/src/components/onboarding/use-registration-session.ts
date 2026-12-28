@@ -5,6 +5,7 @@ import type { User } from "@supabase/supabase-js";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { clearRegistrationAttempt } from "@/lib/onboarding";
 import { confirmationLinkError, readConfirmationCallback } from "@/lib/supabase/confirmation";
+import { trackOnce } from "@/lib/analytics/client";
 
 export function useRegistrationSession(checkConfirmation = true) {
   const [user, setUser] = useState<User | null>(null);
@@ -52,6 +53,12 @@ export function useRegistrationSession(checkConfirmation = true) {
         if (cancelled) return;
         const currentUser = result.data.user;
         setUser(currentUser);
+        if (
+          initialCallback?.hasCode &&
+          currentUser.email_confirmed_at &&
+          session.data.session.user.id === currentUser.id
+        )
+          trackOnce(`signup:${currentUser.id}`, { name: "sign_up" });
         const listener = client.auth.onAuthStateChange((event, next) => {
           if (event === "SIGNED_OUT" || (next && next.user.id !== currentUser.id)) {
             // No auth calls inside the SDK callback (the auth lock is held).

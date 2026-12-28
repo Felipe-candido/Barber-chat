@@ -165,9 +165,9 @@ export function LoginPage() {
             </Link>
           </p>
           <p className={styles.help}>
-            <Link href="/confirmar-email" className={styles.textAction}>
+            <a href="/confirmar-email" className={styles.textAction}>
               Reenviar confirmação de e-mail
-            </Link>
+            </a>
           </p>
           <p className={styles.help}>
             Ainda não recebeu seu acesso?{" "}

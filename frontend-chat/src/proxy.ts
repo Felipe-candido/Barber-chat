@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { securityHeaders } from "./lib/security-headers";
+import { analyticsConfig } from "./lib/analytics/config";
 
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
@@ -12,6 +13,11 @@ export function proxy(request: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321",
     development,
     secureSite,
+    {
+      google: !!analyticsConfig.gaId,
+      googleAds: !!analyticsConfig.adsId,
+      meta: !!analyticsConfig.metaPixelId,
+    },
   );
   const headers = new Headers(request.headers);
   headers.set("x-nonce", nonce);
