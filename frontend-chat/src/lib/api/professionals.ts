@@ -16,6 +16,7 @@ export type ProfessionalInput = {
     weekdays: number[];
     opens_at_minute: number;
     closes_at_minute: number;
+    second_period?: { opens_at_minute: number; closes_at_minute: number };
   };
 };
 function professional(value: unknown): StaffProfessional {

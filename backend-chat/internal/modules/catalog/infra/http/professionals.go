@@ -53,6 +53,10 @@ type professionalRequest struct {
 		Weekdays        []int `json:"weekdays"`
 		OpensAtMinute   int   `json:"opens_at_minute"`
 		ClosesAtMinute  int   `json:"closes_at_minute"`
+		SecondPeriod    *struct {
+			OpensAtMinute  int `json:"opens_at_minute"`
+			ClosesAtMinute int `json:"closes_at_minute"`
+		} `json:"second_period"`
 	} `json:"schedule"`
 }
 
@@ -85,8 +89,16 @@ func (h *ProfessionalHandler) Create(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), h.timeout)
 	defer cancel()
 	s := request.Schedule
-	result, err := h.create.Execute(ctx, application.CreateProfessionalInput{ShopID: shopID, Name: request.Name, ServiceIDs: request.ServiceIDs,
-		Schedule: application.InitialSchedule{IntervalMinutes: s.IntervalMinutes, BufferMinutes: s.BufferMinutes, Weekdays: s.Weekdays, OpensAtMinute: s.OpensAtMinute, ClosesAtMinute: s.ClosesAtMinute}})
+	schedule := application.InitialSchedule{
+		IntervalMinutes: s.IntervalMinutes, BufferMinutes: s.BufferMinutes, Weekdays: s.Weekdays,
+		OpensAtMinute: s.OpensAtMinute, ClosesAtMinute: s.ClosesAtMinute,
+	}
+	if p := s.SecondPeriod; p != nil {
+		schedule.SecondPeriod = &application.InitialPeriod{OpensAtMinute: p.OpensAtMinute, ClosesAtMinute: p.ClosesAtMinute}
+	}
+	result, err := h.create.Execute(ctx, application.CreateProfessionalInput{
+		ShopID: shopID, Name: request.Name, ServiceIDs: request.ServiceIDs, Schedule: schedule,
+	})
 	if err != nil {
 		h.failure(w, r, err, "create_professional")
 		return

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, RefreshCw, Users } from "lucide-react";
+import { ArrowDown, RefreshCw, Users } from "lucide-react";
 import { useSelectedShop, useSelectedShopAccess } from "./shop-panel";
 import { useServices } from "@/hooks/use-services";
 import { errorMessage } from "@/lib/api/client";
@@ -11,6 +11,7 @@ import { type StaffProfessional, listStaffProfessionals } from "@/lib/api/profes
 import { Alert, Badge, Button, PageHeader, buttonClasses } from "./ui";
 import { ProfessionalForm } from "./professionals/professional-form";
 import { ProfessionalEditDialog } from "./professionals/professional-edit-dialog";
+import team from "./professionals/professional-form.module.css";
 import styles from "./admin/management.module.css";
 
 export function ProfessionalsPage() {
@@ -57,16 +58,32 @@ function OwnerProfessionalsPage() {
 
   return (
     <section className={styles.page}>
-      <PageHeader title="Equipe" description={`Equipe, serviços e expediente de ${shop.name}.`} />
-      <p className={styles.hint}>
-        O cadastro disponibiliza o barbeiro para agendamentos, mas não cria um login.{" "}
-        <Link href={adminShopPath(shop.slug) + "/contas"}>
-          Criar conta de acesso para um barbeiro
-        </Link>
-        .
-      </p>
-      <div className={styles.layout}>
-        <section className={styles.panel} aria-label="Profissionais cadastrados">
+      <PageHeader
+        title="Equipe"
+        description={shop.name}
+        actions={
+          items.length > 0 && (
+            <a href="#equipe-cadastrada" className={buttonClasses("secondary", team.jump)}>
+              Ver equipe ({items.length}) <ArrowDown size={16} aria-hidden="true" />
+            </a>
+          )
+        }
+      />
+      <div className={team.layout}>
+        <ProfessionalForm
+          slug={shop.slug}
+          catalog={catalog}
+          checking={loading}
+          onCreated={async (created) => {
+            setItems((current) => [...current, created]);
+            await reload();
+          }}
+        />
+        <section
+          id="equipe-cadastrada"
+          className={styles.panel}
+          aria-label="Profissionais cadastrados"
+        >
           <div className={styles.sectionHeader}>
             <h2>Equipe cadastrada</h2>
             <Button variant="quiet" disabled={loading} onClick={() => void reload()}>
@@ -84,10 +101,7 @@ function OwnerProfessionalsPage() {
             <div className={styles.empty}>
               <Users size={28} aria-hidden="true" />
               <h3>Sua equipe começa aqui</h3>
-              <p>
-                Nenhum barbeiro cadastrado nesta unidade. Preencha o cadastro para disponibilizar os
-                primeiros horários.
-              </p>
+              <p>Os barbeiros aparecem aqui assim que você concluir o cadastro.</p>
             </div>
           ) : (
             <ul className={styles.list}>
@@ -122,16 +136,11 @@ function OwnerProfessionalsPage() {
               ))}
             </ul>
           )}
+          <p className={styles.hint}>
+            O cadastro libera a agenda. Para o barbeiro entrar no painel,{" "}
+            <Link href={adminShopPath(shop.slug) + "/contas"}>crie uma conta de acesso</Link>.
+          </p>
         </section>
-        <ProfessionalForm
-          slug={shop.slug}
-          catalog={catalog}
-          checking={loading}
-          onCreated={async (created) => {
-            setItems((current) => [...current, created]);
-            await reload();
-          }}
-        />
       </div>
       {editing && (
         <ProfessionalEditDialog

@@ -371,6 +371,14 @@ components:
           items: {type: integer, minimum: 0, maximum: 6}
         opens_at_minute: {type: integer, minimum: 0, maximum: 1439}
         closes_at_minute: {type: integer, minimum: 1, maximum: 1440}
+        second_period:
+          type: object
+          description: Optional second window on all selected weekdays. It must start at or after the first closing. Each window must fit at least one slot including the configured buffer.
+          additionalProperties: false
+          required: [opens_at_minute, closes_at_minute]
+          properties:
+            opens_at_minute: {type: integer, minimum: 0, maximum: 1439}
+            closes_at_minute: {type: integer, minimum: 1, maximum: 1440}
     Professional:
       type: object
       required: [id, name, active, service_ids]

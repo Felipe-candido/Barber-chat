@@ -103,11 +103,59 @@ func TestProfessionalSetupToPublicBooking(t *testing.T) {
 	if w := request(f.slug, "POST", body, true); w.Code != 422 {
 		t.Fatalf("invalid schedule: %d %s", w.Code, w.Body.String())
 	}
+	schedule := body["schedule"].(map[string]any)
+	schedule["closes_at_minute"] = 720
+	for _, second := range []map[string]int{
+		{"opens_at_minute": 705, "closes_at_minute": 1080},
+		{"opens_at_minute": 780, "closes_at_minute": 800},
+		{"opens_at_minute": 780},
+	} {
+		schedule["second_period"] = second
+		if w := request(f.slug, "POST", body, true); w.Code != 422 {
+			t.Fatalf("invalid second period: %d %s", w.Code, w.Body.String())
+		}
+	}
 	var count int
 	if err := f.pool.QueryRow(f.ctx, "SELECT count(*) FROM professionals WHERE shop_id=$1", f.shop).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("partial professional committed: %d %v", count, err)
 	}
-	body["schedule"].(map[string]any)["closes_at_minute"] = 1080
+	body["name"] = "Split shift"
+	schedule["interval_minutes"] = 60
+	schedule["weekdays"] = []int{int(f.start.Weekday()), int((f.start.Weekday() + 1) % 7)}
+	schedule["second_period"] = map[string]int{"opens_at_minute": 780, "closes_at_minute": 900}
+	w = request(f.slug, "POST", body, true)
+	if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &created) != nil {
+		t.Fatalf("split schedule: %d %s", w.Code, w.Body.String())
+	}
+	if err := f.pool.QueryRow(f.ctx, "SELECT count(*) FROM working_hours WHERE shop_id=$1 AND professional_id=$2", f.shop, created.ID).Scan(&count); err != nil || count != 4 {
+		t.Fatalf("expected two periods on each selected day: %d %v", count, err)
+	}
+	path := "/availability?service_id=" + f.service.String() + "&professional_id=" + created.ID.String() + "&date=" + f.date
+	w = f.request("GET", path, nil, "")
+	var available struct {
+		Slots []struct {
+			StartsAt time.Time `json:"starts_at"`
+		} `json:"slots"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &available) != nil || len(available.Slots) != 4 {
+		t.Fatalf("split availability: %d %s", w.Code, w.Body.String())
+	}
+	// The fixture starts at 09:30 local. Only 10:00, 11:00, 13:00 and 14:00 are free.
+	for i, minutes := range []int{30, 90, 210, 270} {
+		if !available.Slots[i].StartsAt.Equal(f.start.Add(time.Duration(minutes) * time.Minute)) {
+			t.Fatalf("unexpected slot around lunch: %s", w.Body.String())
+		}
+	}
+	for minutes, service := range map[int]uuid.UUID{90: f.longService, 150: f.service} {
+		attempt := f.body(f.start.Add(time.Duration(minutes)*time.Minute), service)
+		attempt["professional_id"] = created.ID
+		if w := f.request("POST", "/appointments", attempt, bookingKey()); w.Code != 409 {
+			t.Fatalf("booking overlaps lunch: %d %s", w.Code, w.Body.String())
+		}
+	}
+	afterLunch := f.body(f.start.Add(210*time.Minute), f.service)
+	afterLunch["professional_id"] = created.ID
+	bookingResult(t, f.request("POST", "/appointments", afterLunch, bookingKey()), 201)
 	body["service_ids"] = []uuid.UUID{f.service, other.service}
 	if w := request(f.slug, "POST", body, true); w.Code != 422 {
 		t.Fatal("cross-tenant services accepted")

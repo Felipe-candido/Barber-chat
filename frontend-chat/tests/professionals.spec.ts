@@ -80,6 +80,71 @@ test("admin registers a barber with services and initial calendar in the selecte
   ).toBeTruthy();
 });
 
+test("a split day preserves the shift, validates the break and submits both periods on mobile", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installSupabaseSession(page);
+  await mockAdminAccess(page);
+  const base = "http://127.0.0.1:8080/api/v1/admin/shops/" + testShop.slug;
+  const beard = { ...service, id: "33333333-3333-4333-8333-333333333333", name: "Barba" };
+  const submissions: unknown[] = [];
+  await page.route(base + "/services", (route) => route.fulfill({ json: [service, beard] }));
+  await page.route(base + "/professionals", async (route) => {
+    if (route.request().method() !== "POST") return route.fulfill({ json: [] });
+    const data = route.request().postDataJSON();
+    submissions.push(data);
+    await route.fulfill({
+      status: 201,
+      json: { ...data, id: "44444444-4444-4444-8444-444444444444", active: true },
+    });
+  });
+  await page.goto("/admin/" + testShop.slug + "/barbeiros");
+  await page.getByLabel("Nome do barbeiro").fill("João");
+  const save = page.getByRole("button", { name: "Cadastrar barbeiro", exact: true });
+  await save.click();
+  await expect(page.getByText("Selecione pelo menos um serviço.")).toBeVisible();
+  await page.getByRole("button", { name: "Selecionar todos" }).click();
+  await page.getByRole("checkbox", { name: "Sábado" }).uncheck();
+  await page.getByLabel("Fechamento", { exact: true }).fill("19:00");
+  const split = page.getByLabel("Dividir em dois períodos");
+  await split.check();
+  await expect(page.getByText("Pausa das 12:00 às 13:00")).toBeVisible();
+  await page.getByLabel("Fechamento 1").fill("12:30");
+  await page.getByLabel("Abertura 2").fill("12:15");
+  await save.click();
+  await expect(page.getByText(/A abertura 2 precisa/)).toBeVisible();
+  await page.getByLabel("Abertura 2").fill("18:30");
+  await expect(page.getByText(/pelo menos 60 min/)).toBeVisible();
+  await split.uncheck();
+  await expect(page.getByLabel("Fechamento", { exact: true })).toHaveValue("19:00");
+  await split.check();
+  await page.getByLabel("Abertura 2").fill("13:30");
+  await expect(page.getByText("Pausa das 12:30 às 13:30")).toBeVisible();
+  await page.locator("summary").filter({ hasText: "Grade e margem" }).click();
+  await page.getByLabel("Intervalo da grade").fill("30");
+  await page.getByLabel("Margem adicional").fill("5");
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  ).toBeTruthy();
+  await save.click();
+  await expect(page.getByText(/Barbeiro cadastrado com/)).toBeVisible();
+  expect(submissions).toEqual([
+    {
+      name: "João",
+      service_ids: [service.id, beard.id],
+      schedule: {
+        interval_minutes: 30,
+        buffer_minutes: 5,
+        weekdays: [1, 2, 3, 4, 5],
+        opens_at_minute: 570,
+        closes_at_minute: 750,
+        second_period: { opens_at_minute: 810, closes_at_minute: 1140 },
+      },
+    },
+  ]);
+});
+
 test("a barber requires an existing active service", async ({ page }) => {
   await installSupabaseSession(page);
   await mockAdminAccess(page);
