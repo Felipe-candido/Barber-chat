@@ -492,12 +492,18 @@ Além dos middlewares, a transação revalida o acesso atual, inclusive em repla
     "buffer_minutes": 0,
     "weekdays": [1, 2, 3, 4, 5, 6],
     "opens_at_minute": 570,
-    "closes_at_minute": 1110
+    "closes_at_minute": 720,
+    "second_period": {
+      "opens_at_minute": 780,
+      "closes_at_minute": 1110
+    }
   }
 }
 ```
 
-Domingo = 0; minutos contam desde meia-noite no fuso da unidade. O exemplo atende segunda a sábado, 09:30–18:30. Intervalo: 1–1440; margem: 0–1440. É necessário pelo menos um serviço e um dia, sem duplicatas; o período deve comportar ao menos um bloco. O painel começa com intervalo 60 e margem 0, editáveis antes de cadastrar. Ainda não há edição de profissional/calendário, gestão de pausas ou folgas pela UI.
+Domingo corresponde a 0 e os minutos contam desde a meia-noite no fuso da unidade. O exemplo atende de segunda a sábado das 09:30 às 12:00 e das 13:00 às 18:30. Omita `second_period` para cadastrar um período único. A segunda abertura deve ser igual ou posterior ao primeiro fechamento. Cada período deve comportar ao menos um bloco com a margem configurada. Reservas precisam caber por inteiro em um dos períodos.
+
+Escolha pelo menos um serviço e um dia, sem duplicatas. O intervalo aceita de 1 a 1440 minutos e a margem de 0 a 1440 minutos. O painel inicia com intervalo de 60 minutos e margem zero. A edição permite ajustar cada dia separadamente.
 
 JSON administrativo tem limite de 64 KiB e rejeita campos extras, inclusive `shop_id`. POST de profissional não possui idempotência: numa falha de rede ambígua, atualizar a lista e conferir antes de iniciar novo cadastro.
 

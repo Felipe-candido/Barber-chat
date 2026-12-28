@@ -2,7 +2,7 @@
 
 ## Agendamento e barbeiros
 
-O painel `/admin/{slug}/barbeiros` usa GET/POST `/api/v1/admin/shops/{slug}/professionals`, com Bearer e autorização da unidade. Cria profissional, associações aos serviços ativos e expediente inicial atomicamente. Intervalo/margem/dias/abertura/fechamento são configuráveis no cadastro; não há edição de calendário ainda. Um profissional não é automaticamente uma conta Supabase.
+O painel `/admin/{slug}/barbeiros` usa GET/POST `/api/v1/admin/shops/{slug}/professionals`, com Bearer e autorização da unidade. O cadastro grava profissional, serviços e expediente na mesma transação. O primeiro período usa `schedule.opens_at_minute` e `schedule.closes_at_minute`. Para dividir o expediente, envie também `schedule.second_period` com `opens_at_minute` e `closes_at_minute`. Os dois períodos usam os mesmos dias, intervalo e margem. A edição permite horários diferentes por dia. A conta de acesso é criada separadamente.
 
 O chat `/b/{slug}` consome `/api/v1/public/shops/{slug}/professionals?service_id=...`, `/availability`, `/appointments`, `/appointments/lookup` e `/appointments/cancel`, sem Bearer. Os corpos e respostas completos estão no [contrato do backend](../backend-chat/docs/api-contract.md) e no [OpenAPI](../backend-chat/docs/openapi.yaml).
 

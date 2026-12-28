@@ -16,9 +16,18 @@ func (r *Repository) ConfigureInitialSchedule(ctx context.Context, input catalog
 	if err != nil || input.ShopID == uuid.Nil || input.ProfessionalID == uuid.Nil || len(input.Weekdays) == 0 || len(input.Weekdays) > 7 {
 		return catalog.ErrInvalidProfessionalSchedule
 	}
-	starts, err := policy.CandidateStartMinutes(input.OpensAtMinute, input.ClosesAtMinute, 1)
-	if err != nil || len(starts) == 0 {
-		return catalog.ErrInvalidProfessionalSchedule
+	periods := []catalog.InitialPeriod{{OpensAtMinute: input.OpensAtMinute, ClosesAtMinute: input.ClosesAtMinute}}
+	if second := input.SecondPeriod; second != nil {
+		if second.OpensAtMinute < input.ClosesAtMinute {
+			return catalog.ErrInvalidProfessionalSchedule
+		}
+		periods = append(periods, *second)
+	}
+	for _, period := range periods {
+		starts, err := policy.CandidateStartMinutes(period.OpensAtMinute, period.ClosesAtMinute, 1)
+		if err != nil || len(starts) == 0 {
+			return catalog.ErrInvalidProfessionalSchedule
+		}
 	}
 	seen := map[int]bool{}
 	weekdays := make([]int32, 0, len(input.Weekdays))
@@ -35,6 +44,13 @@ func (r *Repository) ConfigureInitialSchedule(ctx context.Context, input catalog
 	if err := r.queries.InsertInitialSlotPolicy(ctx, db.InsertInitialSlotPolicyParams{ShopID: input.ShopID, ProfessionalID: input.ProfessionalID, IntervalMinutes: int32(input.IntervalMinutes), BufferMinutes: int32(input.BufferMinutes)}); err != nil {
 		return err
 	}
-	return r.queries.InsertInitialWorkingWeek(ctx, db.InsertInitialWorkingWeekParams{ShopID: input.ShopID, ProfessionalID: input.ProfessionalID,
-		Weekdays: weekdays, OpensAtMinute: int32(input.OpensAtMinute), ClosesAtMinute: int32(input.ClosesAtMinute)})
+	for _, period := range periods {
+		if err := r.queries.InsertInitialWorkingWeek(ctx, db.InsertInitialWorkingWeekParams{
+			ShopID: input.ShopID, ProfessionalID: input.ProfessionalID, Weekdays: weekdays,
+			OpensAtMinute: int32(period.OpensAtMinute), ClosesAtMinute: int32(period.ClosesAtMinute),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

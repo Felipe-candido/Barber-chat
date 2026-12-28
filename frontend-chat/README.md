@@ -56,7 +56,14 @@ src/lib/api centraliza HTTP, contratos e erros; src/hooks/use-services.ts compar
 
 A identidade Palma é uma referência visual; a API ainda não fornece marca/dados públicos da barbearia. Logo original e reconstruída em public/brand. [BRANDING.md](BRANDING.md) registra a origem.
 
-## Editar barbeiro e escala
+## Cadastrar e editar barbeiros
+
+Em **Equipe → Cadastrar barbeiro**, informe o nome, selecione os serviços e os
+dias de atendimento. Para reservar o almoço, marque **Dividir em dois períodos**.
+Por exemplo, para atender das 9h às 12h e das 13h às 18h, informe 09:00 e 12:00
+no primeiro período e 13:00 e 18:00 no segundo. A pausa vale para todos os dias
+selecionados. Em **Grade e margem**, ajuste o intervalo entre inícios e o tempo
+extra, se necessário.
 
 Em **Equipe → Editar barbeiro**, o proprietário altera nome, ativação, serviços,
 intervalo entre horários e tempo extra. Abra cada dia para ajustar seus períodos.

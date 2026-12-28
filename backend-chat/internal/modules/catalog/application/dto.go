@@ -28,6 +28,11 @@ type InitialSchedule struct {
 	IntervalMinutes, BufferMinutes int
 	Weekdays                       []int
 	OpensAtMinute, ClosesAtMinute  int
+	SecondPeriod                   *InitialPeriod
+}
+
+type InitialPeriod struct {
+	OpensAtMinute, ClosesAtMinute int
 }
 
 type CreateProfessionalInput struct {
