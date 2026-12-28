@@ -6,6 +6,8 @@ import { createService, updateService, priceToCents, type Service } from "@/lib/
 import { useFeedback } from "../feedback-provider";
 import { Alert, Button, Modal, TextField, TextareaField } from "../ui";
 import styles from "../admin/management.module.css";
+import { track } from "@/lib/analytics/client";
+import { setupChanged } from "../admin/setup-guide";
 
 export function ServiceForm({
   slug,
@@ -60,6 +62,10 @@ export function ServiceForm({
               ? await updateService(slug, service.id, input, controller.signal)
               : await createService(slug, input, controller.signal);
             if (controller.signal.aborted) return;
+            if (!service) {
+              track({ name: "setup_step", params: { step: "service" } });
+              setupChanged();
+            }
             notify("Serviço “" + saved.name + (service ? "” atualizado." : "” cadastrado."));
             onSaved();
           } catch (cause) {

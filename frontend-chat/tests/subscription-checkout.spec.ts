@@ -97,6 +97,99 @@ async function setup(page: Page) {
   return session;
 }
 
+test("trial conversion requires a successful live checkout return and verified trial coverage", async ({
+  page,
+}) => {
+  await setup(page);
+  await stripePage(page);
+  await page
+    .context()
+    .route(/^https:\/\/(www\.googletagmanager\.com|connect\.facebook\.net)\//, (route) =>
+      route.fulfill({ contentType: "text/javascript", body: "" }),
+    );
+  await page.addInitScript(() => localStorage.setItem("nr-consent", "granted"));
+  await page.route(base + "/billing/offer", (route) =>
+    route.fulfill({ json: { ...offer, livemode: true, trial_days: 7 } }),
+  );
+  await page.route(base + "/billing/checkout", (route) =>
+    route.fulfill({
+      json: {
+        ...checkout(),
+        livemode: true,
+        url: "https://checkout.stripe.com/c/pay/cs_live_example",
+      },
+    }),
+  );
+  const status = (reason: "subscribed" | "trial") => ({
+    ...commercial(true),
+    subscription: { ...commercial(true).subscription, reason },
+  });
+  let current: ReturnType<typeof commercial> = status("trial");
+  await page.route(base + "/commercial-status", (route) => route.fulfill({ json: current }));
+  const trials = () =>
+    page.evaluate(() => {
+      const w = window as Window & {
+        dataLayer?: ArrayLike<unknown>[];
+        fbq?: { queue: unknown[][] };
+      };
+      const calls = (w.dataLayer ?? []).map((entry) => Array.from(entry));
+      return {
+        ga: calls.filter((call) => call[1] === "start_trial").map((call) => call[2]),
+        ads: calls.filter((call) => call[1] === "conversion").map((call) => call[2]),
+        pixel: (w.fbq?.queue ?? []).filter((call) => call[1] === "StartTrial"),
+      };
+    });
+  const none = { ga: [], ads: [], pixel: [] };
+  await page.goto(path + "?checkout=returned");
+  await expect(page.getByText("Teste grátis", { exact: true })).toBeVisible();
+  expect(await trials()).toEqual(none);
+
+  current = commercial();
+  await page.goto(path);
+  await start(page).click();
+  const popup = page.waitForEvent("popup");
+  await prepare(page).click();
+  await expect(await popup).toHaveURL(/checkout\.stripe\.com/);
+
+  current = status("trial");
+  await page.goto(path + "?checkout=canceled");
+  await expect(page.getByText("Teste grátis", { exact: true })).toBeVisible();
+  expect(await trials()).toEqual(none);
+  current = status("subscribed");
+  await page.goto(path + "?checkout=returned");
+  await expect(page.getByText("Assinatura confirmada", { exact: true })).toBeVisible();
+  expect(await trials()).toEqual(none);
+
+  current = commercial();
+  await page.reload();
+  await expect(page.getByText("Sem assinatura confirmada", { exact: true })).toBeVisible();
+  expect(await trials()).toEqual(none);
+  current = status("trial");
+  await page.getByRole("button", { name: "Atualizar situação" }).click();
+  await expect.poll(async () => (await trials()).ads.length).toBe(1);
+  const conversion = await trials();
+  expect(conversion.ga).toEqual([expect.objectContaining({ value: 99, currency: "BRL" })]);
+  expect(conversion.ads).toEqual([
+    expect.objectContaining({
+      send_to: "AW-123456789/trialLabel1",
+      value: 99,
+      currency: "BRL",
+      transaction_id: expect.stringMatching(/^[a-f0-9]{32}$/),
+    }),
+  ]);
+  expect(conversion.pixel).toEqual([
+    [
+      "track",
+      "StartTrial",
+      expect.objectContaining({ value: 99, currency: "BRL" }),
+      { eventID: (conversion.ads[0] as { transaction_id: string }).transaction_id },
+    ],
+  ]);
+  await page.reload();
+  await expect(page.getByText("Teste grátis", { exact: true })).toBeVisible();
+  expect(await trials()).toEqual(none);
+});
+
 test("price and hosted URL parsers reject incompatible, expired and cross-tenant responses", () => {
   expect(parseSubscriptionOffer(offer, testShop.shop_id)).toEqual(offer);
   for (const invalid of [

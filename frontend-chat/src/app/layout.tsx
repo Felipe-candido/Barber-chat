@@ -6,6 +6,8 @@ import "./globals.css";
 import { FeedbackProvider } from "@/components/feedback-provider";
 import { AdminAccessProvider } from "@/components/admin-access-provider";
 import { PwaProvider } from "@/components/pwa/pwa-provider";
+import { AnalyticsProvider } from "@/components/analytics/analytics-provider";
+import { analyticsConfig } from "@/lib/analytics/config";
 
 export const metadata: Metadata = {
   title: {
@@ -21,6 +23,10 @@ export const metadata: Metadata = {
     apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
   robots: { index: false, follow: false },
+  // Lets Meta confirm we own the domain; it is a public code, not a secret.
+  ...(analyticsConfig.metaDomainVerification && {
+    other: { "facebook-domain-verification": analyticsConfig.metaDomainVerification },
+  }),
 };
 export const viewport: Viewport = {
   viewportFit: "cover",
@@ -39,6 +45,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           <FeedbackProvider>
             <AdminAccessProvider>{children}</AdminAccessProvider>
           </FeedbackProvider>
+          <AnalyticsProvider />
         </PwaProvider>
       </body>
     </html>

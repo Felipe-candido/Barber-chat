@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Copy, RefreshCw } from "lucide-react";
 import type { useShopCommercial } from "@/hooks/use-shop-commercial";
 import type { useSubscriptionCheckout } from "@/hooks/use-subscription-checkout";
@@ -11,6 +11,10 @@ import { publicBookingPath } from "@/lib/api/config";
 import { hasCurrentCoverage, type CommercialReason } from "@/lib/api/shop-commercial";
 import { Alert, Badge, Button, Modal, buttonClasses } from "../ui";
 import styles from "./shop-settings.module.css";
+import { track, trackOnce } from "@/lib/analytics/client";
+import { trackConfirmedTrial } from "@/lib/analytics/trial";
+import { setupChanged } from "../admin/setup-guide";
+
 import { SubscriptionCheckoutControl } from "../billing/subscription-checkout";
 
 const subscriptionLabels: Record<CommercialReason, string> = {
@@ -47,13 +51,34 @@ export function ShopCommercialCard({
   const { mode, status, error, notice, canShare } = commercial;
   const [confirmation, setConfirmation] = useState<boolean | null>(null);
   const [copyNotice, setCopyNotice] = useState("");
-  const [returned, setReturned] = useState(false);
+  const [checkoutReturn, setCheckoutReturn] = useState<string | null>(null);
+  const returned = checkoutReturn === "returned" || checkoutReturn === "canceled";
   const [portalReturned, setPortalReturned] = useState(false);
   useEffect(() => {
     const checkout = new URLSearchParams(window.location.search).get("checkout");
-    setReturned(checkout === "returned" || checkout === "canceled");
+    setCheckoutReturn(checkout);
     setPortalReturned(new URLSearchParams(window.location.search).get("portal") === "returned");
   }, []);
+  // Conversions seen in this card: the trial starting (after Stripe) and the
+  // link going live. Counted once per shop on this device.
+  const previous = useRef<{ subscription: string; live: boolean } | null>(null);
+  useEffect(() => {
+    if (!status) return;
+    const before = previous.current;
+    trackConfirmedTrial(status, checkoutReturn);
+    if (status.public_booking_enabled && before && !before.live)
+      trackOnce(`publish:${status.shop_id}`, { name: "publish_booking_link" });
+    if (
+      before &&
+      (before.subscription !== status.subscription.status ||
+        before.live !== status.public_booking_enabled)
+    )
+      setupChanged();
+    previous.current = {
+      subscription: status.subscription.status,
+      live: status.public_booking_enabled,
+    };
+  }, [status, checkoutReturn]);
   const ready = mode === "ready" && !!status;
   const canPublish =
     ready && status.can_publish && hasCurrentCoverage(status) && !configurationPending;
@@ -265,6 +290,7 @@ export function ShopCommercialCard({
                           window.location.origin + publicBookingPath(status.slug),
                         );
                         setCopyNotice("Link de agendamento copiado.");
+                        track({ name: "share_booking_link", params: { method: "copy" } });
                       } catch {
                         setCopyNotice(
                           "Não foi possível copiar. Abra o agendamento e copie o endereço na barra do navegador.",

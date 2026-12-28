@@ -29,6 +29,7 @@ import {
 } from "./mockups";
 import styles from "./landing.module.css";
 import { InstallAppButton } from "../pwa/install-app-button";
+import { CookiePreferencesButton } from "../analytics/cookie-preferences-button";
 
 const SIGNUP = "/cadastro";
 const i = (n: number) => ({ "--i": n }) as CSSProperties;
@@ -239,7 +240,12 @@ export function LandingPage({ channel }: { channel: string }) {
             <Link href="/login" className={styles.navLink}>
               Entrar
             </Link>
-            <Link href={SIGNUP} className={`${styles.btn} ${styles.btnBrass} ${styles.btnSmall}`}>
+            <Link
+              href={SIGNUP}
+              className={`${styles.btn} ${styles.btnBrass} ${styles.btnSmall}`}
+              data-track="cta_click"
+              data-track-location="header"
+            >
               Criar conta
             </Link>
           </div>
@@ -279,7 +285,12 @@ export function LandingPage({ channel }: { channel: string }) {
               semana inteira no celular.
             </p>
             <div className={`${styles.actions} ${styles.center}`}>
-              <Link href={SIGNUP} className={`${styles.btn} ${styles.btnBrass}`}>
+              <Link
+                href={SIGNUP}
+                className={`${styles.btn} ${styles.btnBrass}`}
+                data-track="cta_click"
+                data-track-location="hero"
+              >
                 {cta}
               </Link>
               <a href="#como" className={`${styles.btn} ${styles.btnGhost}`}>
@@ -523,7 +534,7 @@ export function LandingPage({ channel }: { channel: string }) {
                   : `Crie a conta, cadastre serviços e barbeiros e veja a agenda funcionando sem pagar nada. Quando estiver pronto para receber clientes pelo link, você assina por ${PRICE_LABEL}.`}
               </p>
             </div>
-            <div className={styles.priceCard} data-reveal="">
+            <div className={styles.priceCard} data-reveal="" data-track-view="view_pricing">
               <Sticker kind="coin" style={{ right: "-1.25rem", top: "-1.5rem", rotate: "12deg" }}>
                 {TRIAL_DAYS ? `${TRIAL_DAYS} dias` : "Grátis"}
               </Sticker>
@@ -551,12 +562,19 @@ export function LandingPage({ channel }: { channel: string }) {
                   Acesso próprio para cada barbeiro
                 </li>
               </ul>
-              <Link href={SIGNUP} className={`${styles.btn} ${styles.btnBrass} ${styles.btnBlock}`}>
+              <Link
+                href={SIGNUP}
+                className={`${styles.btn} ${styles.btnBrass} ${styles.btnBlock}`}
+                data-track="cta_click"
+                data-track-location="price"
+              >
                 {cta}
               </Link>
               {whatsApp && (
                 <a
                   className={styles.priceAlt}
+                  data-track="contact_whatsapp"
+                  data-track-location="price"
                   href={whatsApp}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -575,7 +593,9 @@ export function LandingPage({ channel }: { channel: string }) {
             <div className={styles.faq}>
               {faq().map((item) => (
                 <details key={item.q}>
-                  <summary>{item.q}</summary>
+                  <summary data-track="faq_open" data-track-label={item.q}>
+                    {item.q}
+                  </summary>
                   <p>{item.a}</p>
                 </details>
               ))}
@@ -602,12 +622,19 @@ export function LandingPage({ channel }: { channel: string }) {
           <div className={`${styles.wrap} ${styles.finalRow}`}>
             <Title lines={["Bota a sua barbearia", <em key="em">na regua.</em>]} />
             <div className={styles.actions}>
-              <Link href={SIGNUP} className={`${styles.btn} ${styles.btnBrass}`}>
+              <Link
+                href={SIGNUP}
+                className={`${styles.btn} ${styles.btnBrass}`}
+                data-track="cta_click"
+                data-track-location="final"
+              >
                 {cta}
               </Link>
               {whatsApp && (
                 <a
                   className={`${styles.btn} ${styles.btnGhost}`}
+                  data-track="contact_whatsapp"
+                  data-track-location="final"
                   href={whatsApp}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -625,6 +652,8 @@ export function LandingPage({ channel }: { channel: string }) {
           <span className={styles.logo}>{PRODUCT_NAME}</span>
           <span>Agendamento e gestão de barbearias. Telas ilustrativas com dados fictícios.</span>
           <Link href="/login">Entrar</Link>
+          <Link href="/cookies">Cookies</Link>
+          <CookiePreferencesButton className={styles.footerButton} />
           <InstallAppButton />
         </div>
       </footer>

@@ -23,6 +23,7 @@ import { OnboardingShell } from "./onboarding-shell";
 import { ErrorSummary } from "./error-summary";
 import { useRegistrationSession } from "./use-registration-session";
 import styles from "./onboarding.module.css";
+import { trackOnce } from "@/lib/analytics/client";
 
 const emptyInput: ShopRegistration = {
   display_name: "",
@@ -163,6 +164,7 @@ export function ShopRegistrationPage({
     try {
       const result = await registerShop(pending.input, pending.key, pending.userID);
       setCreated(result);
+      trackOnce(`shop:${result.slug}`, { name: "shop_created" });
       try {
         clearRegistrationAttempt();
       } catch {
@@ -278,9 +280,9 @@ export function ShopRegistrationPage({
           <Link href="/login" className={buttonClasses()}>
             Entrar com minha conta
           </Link>
-          <Link href="/confirmar-email" className={buttonClasses("secondary")}>
+          <a href="/confirmar-email" className={buttonClasses("secondary")}>
             Reenviar confirmação
-          </Link>
+          </a>
           <Link href="/cadastro" className={buttonClasses("secondary")}>
             Criar conta
           </Link>
@@ -297,9 +299,9 @@ export function ShopRegistrationPage({
           <Link href="/login" className={buttonClasses()}>
             Voltar para entrar
           </Link>
-          <Link href="/confirmar-email" className={buttonClasses("secondary")}>
+          <a href="/confirmar-email" className={buttonClasses("secondary")}>
             Reenviar confirmação
-          </Link>
+          </a>
         </>
       ) : created ? (
         <>

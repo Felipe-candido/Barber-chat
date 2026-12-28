@@ -845,6 +845,15 @@
   justify-content: space-between;
   gap: 1rem 2rem;
 }
+.footerButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--on-dark-soft);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
 .footer .logo {
   color: var(--paper);
   font-size: 1.25rem;
